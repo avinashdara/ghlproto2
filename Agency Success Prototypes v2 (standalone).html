@@ -1,0 +1,2949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agency Success Prototypes v2</title>
+<script>
+// GENERATED from dc-runtime/src/*.ts — do not edit. Rebuild with `cd dc-runtime && bun run build`.
+"use strict";
+(() => {
+  var __defProp = Object.defineProperty;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+
+  // src/react.ts
+  function getReact() {
+    const R = window.React;
+    if (!R) throw new Error("dc-runtime: window.React is not available yet");
+    return R;
+  }
+  function getReactDOM() {
+    const RD = window.ReactDOM;
+    if (!RD) throw new Error("dc-runtime: window.ReactDOM is not available yet");
+    return RD;
+  }
+  var h = ((...args) => getReact().createElement(
+    ...args
+  ));
+
+  // src/parse.ts
+  function parseDcDocument(doc) {
+    const dc = doc.querySelector("x-dc");
+    if (!dc) return null;
+    const scriptEl = doc.querySelector("script[data-dc-script]");
+    const { props, preview } = parseDataProps(
+      scriptEl?.getAttribute("data-props") ?? null
+    );
+    return {
+      template: dc.innerHTML,
+      js: scriptEl ? scriptEl.textContent || "" : "",
+      props,
+      preview
+    };
+  }
+  function parseDcText(src) {
+    const openMatch = /<x-dc(?:\s[^>]*)?>/.exec(src);
+    if (!openMatch) return null;
+    const close = src.lastIndexOf("</x-dc>");
+    if (close === -1 || close < openMatch.index) return null;
+    const template = src.slice(openMatch.index + openMatch[0].length, close);
+    const doc = new DOMParser().parseFromString(src, "text/html");
+    const scriptEl = doc.querySelector("script[data-dc-script]");
+    const { props, preview } = parseDataProps(
+      scriptEl?.getAttribute("data-props") ?? null
+    );
+    return {
+      template,
+      js: scriptEl ? scriptEl.textContent || "" : "",
+      props,
+      preview
+    };
+  }
+  function parseDataProps(raw) {
+    if (!raw) return { props: null, preview: null };
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { props: null, preview: null };
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { props: null, preview: null };
+    }
+    const obj = parsed;
+    const preview = obj.$preview && typeof obj.$preview === "object" ? obj.$preview : null;
+    const rest = {};
+    for (const k of Object.keys(obj)) {
+      if (k[0] !== "$") rest[k] = obj[k];
+    }
+    return { props: Object.keys(rest).length ? rest : null, preview };
+  }
+  function dcNameFromPath(pathname) {
+    let p = pathname || "";
+    try {
+      p = decodeURIComponent(p);
+    } catch {
+    }
+    const base = p.split("/").pop() || "Root";
+    return base.replace(/\.dc\.html$/, "").replace(/\.html?$/, "") || "Root";
+  }
+
+  // src/boot.ts
+  var BASE_CSS = `
+    .sc-placeholder{background:color-mix(in srgb,currentColor 8%,transparent);
+      border:1px solid color-mix(in srgb,currentColor 50%,transparent);
+      border-radius:2px;box-sizing:border-box;overflow:hidden}
+    @keyframes sc-shine{0%{background-position:100% 50%}100%{background-position:0% 50%}}
+    html.sc-dc-streaming .sc-placeholder,
+    html.sc-dc-streaming .sc-interp.sc-missing{position:relative;
+      background:color-mix(in srgb,currentColor 5%,transparent);
+      border-color:transparent}
+    html.sc-dc-streaming .sc-placeholder::before,
+    html.sc-dc-streaming .sc-interp.sc-missing::before{content:'';
+      position:absolute;inset:0;pointer-events:none;
+      background:linear-gradient(90deg,rgba(217,119,87,0) 25%,rgba(247,225,211,.95) 37%,rgba(217,119,87,0) 63%);
+      background-size:400% 100%;animation:sc-shine 1.4s ease infinite}
+    html.sc-dc-streaming .sc-placeholder:nth-child(n+9 of .sc-placeholder)::before,
+    html.sc-dc-streaming .sc-interp.sc-missing:nth-child(n+9 of .sc-interp.sc-missing)::before{animation:none;
+      background:color-mix(in srgb,currentColor 8%,transparent)}
+    .sc-placeholder-error{padding:4px 8px;font:11px/1.4 ui-monospace,monospace;
+      color:color-mix(in srgb,currentColor 70%,transparent);word-break:break-word}
+    .sc-interp.sc-missing{display:inline-block;width:2em;height:1em;overflow:hidden;
+      vertical-align:text-bottom;background:rgba(255,255,255,.3);border:1px solid rgba(0,0,0,.5);
+      border-radius:2px;box-sizing:border-box;color:transparent;
+      user-select:none}
+    .sc-interp.sc-unresolved{font-family:ui-monospace,monospace;font-size:.85em;
+      color:color-mix(in srgb,currentColor 50%,transparent);
+      background:color-mix(in srgb,currentColor 10%,transparent);border-radius:3px;
+      padding:0 3px}
+    .sc-host.sc-has-error{position:relative}
+    .sc-logic-error{position:absolute;top:8px;left:8px;z-index:2147483647;max-width:60ch;
+      padding:6px 10px;background:#b00020;color:#fff;font:12px/1.4 ui-monospace,monospace;
+      border-radius:4px;white-space:pre-wrap;pointer-events:none}
+    /* Mirrors PRINT_BASELINE_CSS in apps/web deck-stage-export.ts \u2014 keep both
+       in sync until dc-runtime regains a build step. */
+    @media print {
+      @page { margin: 0.5cm; }
+      figure, table { break-inside: avoid; }
+      #dc-root, #dc-root > .sc-host { height: auto; }
+      *, *::before, *::after {
+        print-color-adjust: exact; -webkit-print-color-adjust: exact;
+        backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+        animation-delay: -99s !important; animation-duration: .001s !important;
+        animation-iteration-count: 1 !important; animation-fill-mode: both !important;
+        animation-play-state: running !important; transition-duration: 0s !important;
+      }
+    }
+  `;
+  var FULL_PAGE_CSS = "html,body{height:100%;margin:0}#dc-root,#dc-root>.sc-host{height:100%}";
+  function rootNameForDocument(doc, loc) {
+    let bootPath = loc.pathname || "";
+    if (!/\.dc\.html?$/i.test(safeDecode(bootPath))) {
+      try {
+        bootPath = new URL(doc.baseURI || "/").pathname;
+      } catch {
+      }
+    }
+    return dcNameFromPath(bootPath);
+  }
+  function safeDecode(s) {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  }
+  function boot(runtime, doc = document) {
+    const parsed = parseDcDocument(doc);
+    if (!parsed) return null;
+    const React = getReact();
+    const rootName = rootNameForDocument(doc, location);
+    runtime.markFetched(rootName);
+    runtime.setRootName(rootName);
+    runtime.adoptParsed(rootName, parsed);
+    if (!window.__resources) {
+      fetch(location.href).then((res) => res.ok ? res.text() : "").then((t) => {
+        const raw = t ? parseDcText(t) : null;
+        if (raw?.template) runtime.updateHtml(rootName, raw.template);
+      }).catch(() => {
+      });
+    }
+    const dc = doc.querySelector("x-dc");
+    const hostEl = doc.createElement("div");
+    hostEl.id = "dc-root";
+    dc.replaceWith(hostEl);
+    if (!parsed.preview) {
+      const s = doc.createElement("style");
+      s.textContent = FULL_PAGE_CSS;
+      doc.head.appendChild(s);
+    }
+    const Root = runtime.getDC(rootName);
+    const entry = runtime.registry.get(rootName);
+    function StandaloneRoot() {
+      const [, setTick] = React.useState(0);
+      React.useEffect(() => {
+        const sub = () => setTick((n) => n + 1);
+        entry.subs.add(sub);
+        return () => {
+          entry.subs.delete(sub);
+        };
+      }, []);
+      const defaults = React.useMemo(() => {
+        const d = {};
+        for (const k in entry.propsMeta || {}) {
+          const v = entry.propsMeta?.[k]?.default;
+          if (v !== void 0) d[k] = v;
+        }
+        return d;
+      }, [entry.propsMeta]);
+      return h(Root, { ...defaults, ...entry.propOverrides || {} });
+    }
+    const ReactDOM = getReactDOM();
+    if (ReactDOM.createRoot)
+      ReactDOM.createRoot(hostEl).render(h(StandaloneRoot));
+    else ReactDOM.render(h(StandaloneRoot), hostEl);
+    return rootName;
+  }
+
+  // src/expr.ts
+  var IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*/;
+  var NUMBER_RE = /^-?\d+(\.\d+)?$/;
+  function resolve(vals, src) {
+    const expr = String(src).trim();
+    if (!expr) return void 0;
+    if (expr[0] === "(" && expr[expr.length - 1] === ")" && parensWrapWhole(expr)) {
+      return resolve(vals, expr.slice(1, -1));
+    }
+    const eq = findTopLevelEquality(expr);
+    if (eq) {
+      const lv = resolve(vals, expr.slice(0, eq.index));
+      const rv = resolve(vals, expr.slice(eq.index + eq.op.length));
+      switch (eq.op) {
+        case "===":
+          return lv === rv;
+        case "!==":
+          return lv !== rv;
+        case "==":
+          return lv == rv;
+        default:
+          return lv != rv;
+      }
+    }
+    if (expr[0] === "!") return !resolve(vals, expr.slice(1));
+    if (expr === "true") return true;
+    if (expr === "false") return false;
+    if (expr === "null") return null;
+    if (expr === "undefined") return void 0;
+    if (NUMBER_RE.test(expr)) return Number(expr);
+    if (expr.length >= 2 && (expr[0] === '"' || expr[0] === "'") && expr[expr.length - 1] === expr[0]) {
+      return expr.slice(1, -1);
+    }
+    return resolvePath(vals, expr);
+  }
+  function parensWrapWhole(expr) {
+    let depth = 0;
+    for (let i = 0; i < expr.length - 1; i++) {
+      if (expr[i] === "(") depth++;
+      else if (expr[i] === ")") {
+        depth--;
+        if (depth === 0) return false;
+      }
+    }
+    return true;
+  }
+  function findTopLevelEquality(expr) {
+    let depth = 0;
+    for (let i = 0; i < expr.length; i++) {
+      const c = expr[i];
+      if (c === "[" || c === "(") depth++;
+      else if (c === "]" || c === ")") depth--;
+      else if (depth === 0 && (c === "=" || c === "!") && expr[i + 1] === "=") {
+        if (i > 0 && (expr[i - 1] === "=" || expr[i - 1] === "!")) continue;
+        if (!expr.slice(0, i).trim()) continue;
+        const op = expr[i + 2] === "=" ? c + "==" : c + "=";
+        return { index: i, op };
+      }
+    }
+    return null;
+  }
+  function resolvePath(vals, expr) {
+    const head = expr.match(IDENT_RE);
+    if (!head) return void 0;
+    let cur = vals == null ? void 0 : vals[head[0]];
+    let i = head[0].length;
+    while (i < expr.length) {
+      if (expr[i] === ".") {
+        const m = expr.slice(i + 1).match(IDENT_RE) || expr.slice(i + 1).match(/^\d+/);
+        if (!m) return void 0;
+        cur = cur == null ? void 0 : cur[m[0]];
+        i += 1 + m[0].length;
+      } else if (expr[i] === "[") {
+        let depth = 1;
+        let j = i + 1;
+        while (j < expr.length && depth > 0) {
+          if (expr[j] === "[") depth++;
+          else if (expr[j] === "]") {
+            depth--;
+            if (depth === 0) break;
+          }
+          j++;
+        }
+        if (depth !== 0) return void 0;
+        const key = resolve(vals, expr.slice(i + 1, j));
+        cur = cur == null ? void 0 : cur[key];
+        i = j + 1;
+      } else {
+        return void 0;
+      }
+    }
+    return cur;
+  }
+
+  // src/encode.ts
+  var CAMEL_ATTR = "sc-camel-";
+  var INLINE_TEXT_TAGS = new Set(
+    "a abbr b bdi bdo br cite code del dfn em i ins kbd mark q s samp small span strike strong sub sup u var wbr".split(
+      " "
+    )
+  );
+  var RAW_WRAP = {
+    select: "sc-raw-select",
+    table: "sc-raw-table",
+    tbody: "sc-raw-tbody",
+    thead: "sc-raw-thead",
+    tfoot: "sc-raw-tfoot",
+    tr: "sc-raw-tr",
+    td: "sc-raw-td",
+    th: "sc-raw-th",
+    caption: "sc-raw-caption"
+  };
+  var RAW_UNWRAP = Object.fromEntries(
+    Object.entries(RAW_WRAP).map(([k, v]) => [v, k])
+  );
+  var EVENT_MAP = {
+    onclick: "onClick",
+    onchange: "onChange",
+    oninput: "onInput",
+    onsubmit: "onSubmit",
+    onkeydown: "onKeyDown",
+    onkeyup: "onKeyUp",
+    onkeypress: "onKeyPress",
+    onmousedown: "onMouseDown",
+    onmouseup: "onMouseUp",
+    onmouseenter: "onMouseEnter",
+    onmouseleave: "onMouseLeave",
+    onfocus: "onFocus",
+    onblur: "onBlur",
+    ondoubleclick: "onDoubleClick",
+    oncontextmenu: "onContextMenu",
+    onmousemove: "onMouseMove",
+    onmouseover: "onMouseOver",
+    onmouseout: "onMouseOut",
+    onpointerdown: "onPointerDown",
+    onpointerup: "onPointerUp",
+    onpointermove: "onPointerMove",
+    onpointerenter: "onPointerEnter",
+    onpointerleave: "onPointerLeave",
+    onpointercancel: "onPointerCancel",
+    onpointerover: "onPointerOver",
+    onpointerout: "onPointerOut",
+    ongotpointercapture: "onGotPointerCapture",
+    onlostpointercapture: "onLostPointerCapture",
+    ontouchstart: "onTouchStart",
+    ontouchend: "onTouchEnd",
+    ontouchmove: "onTouchMove",
+    ontouchcancel: "onTouchCancel",
+    ondragstart: "onDragStart",
+    ondragend: "onDragEnd",
+    ondragenter: "onDragEnter",
+    ondragleave: "onDragLeave",
+    ondragover: "onDragOver",
+    onanimationstart: "onAnimationStart",
+    onanimationend: "onAnimationEnd",
+    onanimationiteration: "onAnimationIteration",
+    ontransitionend: "onTransitionEnd"
+  };
+  var ATTRS = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+  var IMPORT_SELF_CLOSE_RE = new RegExp(
+    "<(x-import|dc-import)(" + ATTRS + ")/>",
+    "gi"
+  );
+  var CAMEL_ATTR_RE = /(\s)([a-z]+[A-Z][A-Za-z0-9]*)(\s*=)/g;
+  function encodeCamelAttrs(html) {
+    return html.replace(
+      CAMEL_ATTR_RE,
+      (_, sp, name, eq) => sp + CAMEL_ATTR + name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + eq
+    );
+  }
+  function encodeCase(html) {
+    html = html.replace(
+      IMPORT_SELF_CLOSE_RE,
+      (_, t, a) => "<" + t + a + "></" + t + ">"
+    );
+    html = html.replace(/<helmet(\s|>)/gi, "<sc-helmet$1");
+    html = html.replace(/<\/helmet\s*>/gi, "</sc-helmet>");
+    html = encodeCamelAttrs(html);
+    for (const [real, alias] of Object.entries(RAW_WRAP)) {
+      html = html.replace(
+        new RegExp("(</?)" + real + "(?=[\\s>])", "gi"),
+        "$1" + alias
+      );
+    }
+    return html;
+  }
+  function kebabToCamel(s) {
+    return s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+  }
+  function cssToObj(css) {
+    const o = {};
+    for (const decl of css.split(";")) {
+      const i = decl.indexOf(":");
+      if (i < 0) continue;
+      const prop = decl.slice(0, i).trim();
+      o[prop.startsWith("--") ? prop : kebabToCamel(prop)] = decl.slice(i + 1).trim();
+    }
+    return o;
+  }
+  function compileAttr(raw) {
+    const whole = raw.match(/^\s*\{\{([\s\S]+?)\}\}\s*$/);
+    if (whole) {
+      const path = whole[1];
+      return (vals) => resolve(vals, path);
+    }
+    if (raw.includes("{{")) {
+      const parts = raw.split(/\{\{([\s\S]+?)\}\}/g);
+      return (vals) => parts.map((s, i) => i & 1 ? resolve(vals, s) ?? "" : s).join("");
+    }
+    return () => raw;
+  }
+
+  // src/compile.ts
+  function collectProps(node, kind, host) {
+    const propGetters = [];
+    const pseudoClasses = [];
+    let hintSize = null;
+    for (const { name, value } of [...node.attributes]) {
+      if (name === "sc-name" || name === "data-dc-tpl") continue;
+      let key = name;
+      if (key.startsWith(CAMEL_ATTR))
+        key = kebabToCamel(key.slice(CAMEL_ATTR.length));
+      if (key === "hint-size") {
+        hintSize = value;
+        continue;
+      }
+      if (key.startsWith("style-")) {
+        pseudoClasses.push(host.pseudoClass(key.slice(6), value));
+        continue;
+      }
+      if (kind !== "dom") {
+        if (key.includes("-") && !(kind === "x-import" && (key.startsWith("aria-") || key.startsWith("data-"))))
+          key = kebabToCamel(key);
+      } else {
+        if (key === "class") key = "className";
+        else if (key === "for") key = "htmlFor";
+        else if (key.startsWith("on"))
+          key = EVENT_MAP[key] || "on" + key[2].toUpperCase() + key.slice(3);
+      }
+      propGetters.push([key, compileAttr(value)]);
+    }
+    return { propGetters, pseudoClasses, hintSize };
+  }
+  var HOST_STYLE_PROPS = /* @__PURE__ */ new Set([
+    "position",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "inset",
+    "width",
+    "height",
+    "z-index",
+    "transform"
+  ]);
+  function hostPositionStyle(style) {
+    const all = typeof style === "string" ? cssToObj(style) : style != null && typeof style === "object" ? style : null;
+    if (!all) return void 0;
+    const out = {};
+    for (const [k, v] of Object.entries(all)) {
+      const kebab = k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+      if (HOST_STYLE_PROPS.has(kebab)) out[k] = v;
+    }
+    return Object.keys(out).length ? out : void 0;
+  }
+  function compileTemplate(html, host) {
+    const tpl = document.createElement("template");
+    //! nosemgrep: direct-inner-html-assignment
+    tpl.innerHTML = encodeCase(html);
+    let tplN = 0;
+    (function stamp(node) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        node.setAttribute("data-dc-tpl", String(tplN++));
+      }
+      for (const c of node.childNodes) stamp(c);
+    })(tpl.content);
+    const builders = walkChildren(tpl.content, host);
+    const render = ((vals, ctx) => builders.map((b, i) => b(vals || {}, ctx, i)));
+    render.__annotated = tpl.innerHTML;
+    return render;
+  }
+  function walkChildren(node, host) {
+    return [...node.childNodes].map((c) => walk(c, host)).filter((b) => b != null);
+  }
+  function walk(node, host) {
+    if (node.nodeType === Node.TEXT_NODE) return walkText(node);
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+    const el = node;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "sc-for") return walkFor(el, host);
+    if (tag === "sc-if") return walkIf(el, host);
+    if (tag === "x-import") return walkXImport(el, host);
+    if (tag === "sc-helmet") return host.helmet(el);
+    if (tag === "dc-import") return walkComponent(el, host);
+    return walkElement(el, host);
+  }
+  var warnedHoles = /* @__PURE__ */ new Set();
+  function warnUnresolved(ctx, what) {
+    const key = (ctx?.__name || "?") + "\0" + what;
+    if (warnedHoles.has(key)) return;
+    warnedHoles.add(key);
+    console.warn("[dc-runtime] " + (ctx?.__name || "template") + ": " + what);
+  }
+  function walkText(node) {
+    const txt = node.nodeValue ?? "";
+    if (!txt.includes("{{")) {
+      if (!txt.trim() && !txt.includes(" ")) return null;
+      return () => txt;
+    }
+    const parts = txt.split(/\{\{([\s\S]+?)\}\}/g);
+    return (vals, ctx, key) => h(
+      getReact().Fragment,
+      { key },
+      ...parts.map((p, i) => {
+        if (!(i & 1)) return p;
+        const v = resolve(vals, p);
+        if (v === void 0) {
+          if (!ctx?.__streamingNow) {
+            if (document.body?.hasAttribute("data-dc-editor-on")) {
+              return h(
+                "span",
+                { key: i, className: "sc-interp sc-unresolved" },
+                "{{ " + p.trim() + " }}"
+              );
+            }
+            warnUnresolved(
+              ctx,
+              "{{ " + p.trim() + " }} never resolved \u2014 rendered as empty"
+            );
+            return null;
+          }
+          return h(
+            "span",
+            { key: i, className: "sc-interp sc-missing" },
+            p.trim()
+          );
+        }
+        if (getReact().isValidElement(v) || Array.isArray(v)) {
+          return h(getReact().Fragment, { key: i }, v);
+        }
+        if (v === null || typeof v === "boolean") return null;
+        return h("span", { key: i, className: "sc-interp" }, String(v));
+      })
+    );
+  }
+  function walkFor(el, host) {
+    const listGet = compileAttr(el.getAttribute("list") || "");
+    const asName = el.getAttribute("as") || "item";
+    const hintN = parseInt(el.getAttribute("hint-placeholder-count") || "0", 10);
+    const kids = walkChildren(el, host);
+    const listSrc = el.getAttribute("list") || "";
+    return (vals, ctx, key) => {
+      let list = listGet(vals);
+      if (!Array.isArray(list)) {
+        if (!ctx?.__streamingNow) {
+          if (list !== void 0 && list !== null) {
+            warnUnresolved(
+              ctx,
+              'sc-for list="' + listSrc + '" is not an array (' + typeof list + ")"
+            );
+          }
+          list = [];
+        } else {
+          list = hintN > 0 ? Array(hintN).fill(void 0) : [];
+        }
+      }
+      return h(
+        getReact().Fragment,
+        { key },
+        list.map((item, i) => {
+          const sub = { ...vals, [asName]: item, $index: i };
+          return h(
+            getReact().Fragment,
+            { key: i },
+            kids.map((b, j) => b(sub, ctx, j))
+          );
+        })
+      );
+    };
+  }
+  function walkIf(el, host) {
+    const valGet = compileAttr(el.getAttribute("value") || "");
+    const hintRaw = el.getAttribute("hint-placeholder-val");
+    const hintGet = hintRaw != null ? compileAttr(hintRaw) : null;
+    const kids = walkChildren(el, host);
+    return (vals, ctx, key) => {
+      let v = valGet(vals);
+      if (v === void 0 && hintGet && ctx?.__streamingNow) v = hintGet(vals);
+      return v ? h(
+        getReact().Fragment,
+        { key },
+        kids.map((b, j) => b(vals, ctx, j))
+      ) : null;
+    };
+  }
+  function walkComponent(el, host) {
+    const name = el.getAttribute("name") || el.getAttribute("component") || "";
+    el.removeAttribute("name");
+    el.removeAttribute("component");
+    const tplId = el.getAttribute("data-dc-tpl");
+    const styleRaw = el.getAttribute("style");
+    el.removeAttribute("style");
+    const styleGet = styleRaw != null ? compileAttr(styleRaw) : null;
+    const { propGetters, hintSize } = collectProps(el, "dc-import", host);
+    const kids = walkChildren(el, host);
+    return (vals, ctx, key) => {
+      const props = {
+        key,
+        __hintSize: hintSize,
+        __tplId: tplId,
+        __hostStyle: styleGet ? hostPositionStyle(styleGet(vals)) : void 0
+      };
+      for (const [k, g] of propGetters) {
+        const v = g(vals);
+        if (k === "dcProps") {
+          if (v && typeof v === "object") Object.assign(props, v);
+          continue;
+        }
+        props[k] = v;
+      }
+      if (kids.length) props.children = kids.map((b, j) => b(vals, ctx, j));
+      return h(host.component(name), props);
+    };
+  }
+  function walkXImport(el, host) {
+    const globalNameGet = compileAttr(
+      el.getAttribute("component-from-global-scope") || ""
+    );
+    const exportNameGet = compileAttr(
+      el.getAttribute("component") || el.getAttribute("name") || ""
+    );
+    const fromRaw = el.getAttribute("from") || (el.getAttribute("component-from-global-scope") ? "" : el.getAttribute("src") || el.getAttribute("import") || "");
+    const urls = fromRaw.trim() ? fromRaw.trim().split(/\s+/) : [];
+    const url = urls.length ? urls[urls.length - 1] : "";
+    const kindOf = (u) => /\.(jsx|tsx)(\?|#|$)/i.test(u) ? "jsx" : "js";
+    const tplId = el.getAttribute("data-dc-tpl");
+    const styleRaw = el.getAttribute("style");
+    el.removeAttribute("style");
+    const styleGet = styleRaw != null ? compileAttr(styleRaw) : null;
+    const wrap = tplId != null || styleGet != null;
+    const { propGetters, hintSize } = collectProps(el, "x-import", host);
+    const hasContent = el.children.length > 0 || !!(el.textContent || "").trim();
+    const kids = hasContent ? walkChildren(el, host) : [];
+    const urlBindable = fromRaw.includes("{{");
+    if (urls.length && !urlBindable) {
+      let prev;
+      for (const u of urls) prev = host.loadExternal(kindOf(u), u, prev);
+    }
+    const evalName = (g, vals) => {
+      const v = g(vals);
+      const s = v == null ? "" : String(v);
+      return s.includes("{{") ? "" : s;
+    };
+    return (vals, ctx, key) => {
+      const globalName = evalName(globalNameGet, vals);
+      const name = globalName || evalName(exportNameGet, vals);
+      const C = !name || urlBindable ? null : globalName ? host.resolveExternalGlobal(url, globalName) : host.resolveExternal(url, name);
+      const hostStyle = styleGet ? hostPositionStyle(styleGet(vals)) : void 0;
+      const wrapper = wrap ? {
+        key,
+        className: "sc-host-x",
+        "data-dc-tpl": tplId,
+        style: hostStyle || { display: "contents" }
+      } : null;
+      if (!C) {
+        const error = urlBindable ? "x-import `from` cannot contain {{ \u2026 }} \u2014 module URLs are resolved at parse time; use a literal URL" : host.resolveExternalError(url, name);
+        const ph = host.placeholder({
+          key: wrapper ? void 0 : key,
+          name,
+          hintSize,
+          error
+        });
+        return wrapper ? h("div", wrapper, ph) : ph;
+      }
+      const props = wrapper ? {} : { key };
+      let unresolvedHole = false;
+      for (const [k, g] of propGetters) {
+        if (k === "component" || k === "componentFromGlobalScope" || k === "from") {
+          continue;
+        }
+        const v = g(vals);
+        if (v === void 0) unresolvedHole = true;
+        if (k === "dcProps") {
+          if (v && typeof v === "object") Object.assign(props, v);
+          continue;
+        }
+        props[k] = v;
+      }
+      if (unresolvedHole && ctx?.__htmlStreamingNow) {
+        const ph = host.placeholder({
+          key: wrapper ? void 0 : key,
+          name,
+          hintSize,
+          error: null
+        });
+        return wrapper ? h("div", wrapper, ph) : ph;
+      }
+      if (kids.length) props.children = kids.map((b, j) => b(vals, ctx, j));
+      return wrapper ? h("div", wrapper, h(C, props)) : h(C, props);
+    };
+  }
+  function contentKey(el) {
+    const clone = el.cloneNode(true);
+    for (const d of clone.querySelectorAll("*")) {
+      while (d.attributes.length) d.removeAttribute(d.attributes[0].name);
+    }
+    const s = clone.innerHTML;
+    let h2 = 5381;
+    for (let i = 0; i < s.length; i++) h2 = (h2 << 5) + h2 + s.charCodeAt(i) | 0;
+    return s.length + "." + (h2 >>> 0).toString(36);
+  }
+  var NEVER_CONTENT_KEYED = new Set(
+    "script style textarea option title select canvas iframe video audio".split(
+      " "
+    )
+  );
+  var NOT_INLINE_SELECTOR = ":not(" + [...INLINE_TEXT_TAGS].join(",") + ")";
+  function walkElement(el, host) {
+    const realTag = RAW_UNWRAP[el.localName] || el.localName;
+    const tplId = el.getAttribute("data-dc-tpl");
+    const inlineOnly = el.childNodes.length > 0 && !NEVER_CONTENT_KEYED.has(realTag) && el.querySelector(NOT_INLINE_SELECTOR) === null;
+    const keySuffix = inlineOnly ? "|" + contentKey(el) : "";
+    const { propGetters, pseudoClasses } = collectProps(el, "dom", host);
+    const kids = walkChildren(el, host);
+    return (vals, ctx, key) => {
+      const props = {
+        key: key + keySuffix,
+        "data-dc-tpl": tplId
+      };
+      for (const [k, g] of propGetters) {
+        let v = g(vals);
+        if (k === "style" && typeof v === "string") v = cssToObj(v);
+        if ((k === "value" || k === "checked") && v === void 0) {
+          v = k === "checked" ? false : "";
+        }
+        props[k] = v;
+      }
+      if (pseudoClasses.length) {
+        props.className = [props.className, ...pseudoClasses].filter(Boolean).join(" ");
+      }
+      return h(realTag, props, ...kids.map((b, j) => b(vals, ctx, j)));
+    };
+  }
+
+  // src/logic.ts
+  var StreamableLogic = class {
+    constructor(props) {
+      __publicField(this, "props");
+      __publicField(this, "state", {});
+      /** Back-pointer to the wrapper component, installed after construction. */
+      __publicField(this, "__host");
+      this.props = props || {};
+    }
+    setState(update, cb) {
+      this.__host && this.__host.__setLogicState(update, cb);
+    }
+    forceUpdate() {
+      this.__host && this.__host.forceUpdate();
+    }
+    componentDidMount() {
+    }
+    componentDidUpdate(_prevProps) {
+    }
+    componentWillUnmount() {
+    }
+    /** The flat object the template renders against (merged over props). */
+    renderVals() {
+      return {};
+    }
+  };
+  function evalDcLogic(src) {
+    //! nosemgrep: eval-and-function-constructor
+    const fn = new Function(
+      "DCLogic",
+      "StreamableLogic",
+      "React",
+      src + '\n;return (typeof Component!=="undefined"&&Component)||undefined;'
+    );
+    return fn(StreamableLogic, StreamableLogic, getReact());
+  }
+
+  // src/component.ts
+  function shallowEqual(a, b) {
+    if (!b) return false;
+    const ak = Object.keys(a).filter((k) => k !== "children");
+    const bk = Object.keys(b).filter((k) => k !== "children");
+    if (ak.length !== bk.length) return false;
+    for (const k of ak) if (a[k] !== b[k]) return false;
+    return true;
+  }
+  function Placeholder({
+    name,
+    hintSize,
+    streaming,
+    error
+  }) {
+    const [w, hgt] = (hintSize || "100%,60px").split(",");
+    return h(
+      "div",
+      {
+        className: "sc-placeholder" + (streaming ? " sc-streaming" : ""),
+        style: { width: w.trim(), height: hgt && hgt.trim() },
+        title: name
+      },
+      error ? h(
+        "div",
+        { className: "sc-placeholder-error" },
+        (name ? name + ": " : "") + error
+      ) : null
+    );
+  }
+  function hintToMin(hint) {
+    if (!hint) return void 0;
+    const [w, hgt] = hint.split(",");
+    return { minWidth: w.trim(), minHeight: hgt && hgt.trim() };
+  }
+  function createComponentFactory(registry, ensureFetched) {
+    const React = getReact();
+    const AncestorContext = React.createContext([]);
+    class StreamableComponent extends React.Component {
+      constructor(props) {
+        super(props);
+        __publicField(this, "__name");
+        __publicField(this, "__sub");
+        __publicField(this, "__needsDidMount", false);
+        /** Snapshot of the registry's streaming flags taken at render time —
+         *  builders read it off the RenderCtx (this) to pick placeholder vs
+         *  render-nothing for unresolved values. */
+        __publicField(this, "__streamingNow", false);
+        __publicField(this, "__htmlStreamingNow", false);
+        /** When a construct throws, remember the (class, registry.ver, props)
+         *  triple so render-time reconcile doesn't re-attempt it on every parent
+         *  re-render. A registry bump (new class, template, external module
+         *  resolving via bumpAll) changes `ver` and breaks the memo so an
+         *  env-dependent constructor can self-heal. */
+        __publicField(this, "__failedLogic", null);
+        __publicField(this, "__failedUserProps", null);
+        __publicField(this, "__failedVer", -1);
+        /** Per-instance constructor error — kept here (not on the registry entry)
+         *  so one instance's successful construct can't hide a sibling's failure,
+         *  and a construct can never wipe an eval error `updateJs` recorded on
+         *  `r.logicError`. */
+        __publicField(this, "__ctorError", null);
+        __publicField(this, "logic");
+        this.__name = props.__name;
+        this.state = { __v: 0, __err: null };
+        this.__sub = () => {
+          if (this.state.__err) this.setState({ __err: null });
+          this.forceUpdate();
+        };
+        this.__makeLogic(registry.get(this.__name).Logic, null);
+        ensureFetched(this.__name);
+      }
+      /** Error-boundary hook: a render crash anywhere in this DC's subtree
+       *  (its own template, an x-import'd component, a child DC without its
+       *  own deeper boundary) lands here instead of unmounting the page. */
+      static getDerivedStateFromError(e) {
+        return { __err: e instanceof Error && e.message ? e.message : String(e) };
+      }
+      componentDidCatch(e, info) {
+        console.error(
+          "[dc-runtime] render error in <" + this.__name + ">:",
+          e,
+          info?.componentStack || ""
+        );
+      }
+      /** Instantiate the logic class (or the no-op base) and adopt `prevState`
+       *  over its initial state — used both at mount and on hot-swap. */
+      __makeLogic(Logic, prevState) {
+        const L = Logic || StreamableLogic;
+        try {
+          this.logic = new L(this.__userProps());
+          this.__failedLogic = null;
+          this.__failedUserProps = null;
+          this.__ctorError = null;
+        } catch (e) {
+          console.error(e);
+          this.__failedLogic = Logic;
+          this.__failedUserProps = this.__userProps();
+          this.__failedVer = registry.get(this.__name).ver;
+          this.__ctorError = this.__name + ": " + (e instanceof Error && e.message ? e.message : String(e));
+          this.logic = new StreamableLogic(
+            this.__userProps()
+          );
+        }
+        this.logic.__host = this;
+        if (prevState)
+          this.logic.state = { ...this.logic.state || {}, ...prevState };
+      }
+      /** The props the author's logic + template see — internal __-prefixed
+       *  wiring stripped. */
+      __userProps() {
+        const { __name, __hintSize, __tplId, __hostStyle, ...rest } = this.props;
+        return rest;
+      }
+      __setLogicState(update, cb) {
+        const prev = this.logic.state;
+        const patch = typeof update === "function" ? update(prev) : update;
+        this.logic.state = { ...prev, ...patch };
+        this.setState((s) => ({ __v: s.__v + 1 }), cb);
+      }
+      /** Swap the logic instance when the registry's Logic class changed
+       *  (streaming completion, hot reload). State carries over; didMount
+       *  re-fires after the swap commits so refs exist. */
+      __reconcileLogic() {
+        const r = registry.get(this.__name);
+        const Next = r.Logic;
+        const Cur = this.logic.constructor;
+        if (Next === Cur || !Next && Cur === StreamableLogic || Next === this.__failedLogic && r.ver === this.__failedVer && shallowEqual(this.__userProps(), this.__failedUserProps)) {
+          return;
+        }
+        if (!this.__needsDidMount) {
+          try {
+            this.logic.componentWillUnmount();
+          } catch (e) {
+            console.error(e);
+          }
+        }
+        this.__makeLogic(Next, this.logic.state);
+        this.__needsDidMount = true;
+      }
+      componentDidMount() {
+        registry.get(this.__name).subs.add(this.__sub);
+        try {
+          this.logic.componentDidMount();
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      componentDidUpdate(prevProps) {
+        this.logic.props = this.__userProps();
+        if (this.__needsDidMount) {
+          if (this.state.__err || !registry.get(this.__name).tpl) return;
+          this.__needsDidMount = false;
+          try {
+            this.logic.componentDidMount();
+          } catch (e) {
+            console.error(e);
+          }
+        } else {
+          try {
+            this.logic.componentDidUpdate(prevProps);
+          } catch (e) {
+            console.error(e);
+          }
+        }
+      }
+      componentWillUnmount() {
+        registry.get(this.__name).subs.delete(this.__sub);
+        if (!this.__needsDidMount) {
+          try {
+            this.logic.componentWillUnmount();
+          } catch (e) {
+            console.error(e);
+          }
+        }
+      }
+      render() {
+        const r = registry.get(this.__name);
+        const cls = "sc-host" + (r.htmlStreaming ? " sc-streaming-html" : "") + (r.jsStreaming ? " sc-streaming-js" : "");
+        const hintStyle = r.htmlStreaming ? hintToMin(this.props.__hintSize) : void 0;
+        const hostStyle = this.props.__hostStyle || hintStyle ? { ...hintStyle || {}, ...this.props.__hostStyle || {} } : void 0;
+        const hostBase = {
+          className: cls,
+          style: hostStyle,
+          "data-sc-name": this.__name,
+          "data-dc-tpl": this.props.__tplId
+        };
+        const chain = Array.isArray(this.context) ? this.context : [];
+        if (chain.includes(this.__name)) {
+          const cycle = [
+            ...chain.slice(chain.indexOf(this.__name)),
+            this.__name
+          ].join(" \u2192 ");
+          return h(
+            "div",
+            { ...hostBase, className: cls + " sc-has-error" },
+            h(Placeholder, {
+              name: this.__name,
+              hintSize: this.props.__hintSize,
+              error: "circular import: " + cycle
+            })
+          );
+        }
+        if (this.state.__err) {
+          return h(
+            "div",
+            { ...hostBase, className: cls + " sc-has-error" },
+            h(
+              "div",
+              { className: "sc-logic-error", "data-omelette-chrome": "" },
+              this.__name + ": " + this.state.__err
+            ),
+            h(Placeholder, {
+              name: this.__name,
+              hintSize: this.props.__hintSize,
+              error: this.state.__err
+            })
+          );
+        }
+        this.__reconcileLogic();
+        if (!r.tpl) {
+          return h(
+            "div",
+            hostBase,
+            h(Placeholder, { name: this.__name, hintSize: this.props.__hintSize })
+          );
+        }
+        const userProps = this.__userProps();
+        this.logic.props = userProps;
+        let vals = userProps;
+        let renderErr = r.logicError || this.__ctorError;
+        try {
+          vals = { ...userProps, ...this.logic.renderVals() || {} };
+        } catch (e) {
+          console.error(e);
+          renderErr = this.__name + ".renderVals(): " + (e instanceof Error && e.message ? e.message : String(e));
+        }
+        this.__streamingNow = !!(r.htmlStreaming || r.jsStreaming);
+        this.__htmlStreamingNow = !!r.htmlStreaming;
+        return h(
+          "div",
+          { ...hostBase, className: cls + (renderErr ? " sc-has-error" : "") },
+          renderErr && h(
+            "div",
+            { className: "sc-logic-error", "data-omelette-chrome": "" },
+            renderErr
+          ),
+          h(
+            AncestorContext.Provider,
+            { value: [...chain, this.__name] },
+            r.tpl(vals, this)
+          )
+        );
+      }
+    }
+    __publicField(StreamableComponent, "contextType", AncestorContext);
+    const named = /* @__PURE__ */ new Map();
+    function getDC(name) {
+      const hit = named.get(name);
+      if (hit) return hit;
+      function Dispatcher(p) {
+        const [, setTick] = React.useState(0);
+        React.useEffect(() => {
+          const sub = () => setTick((n) => n + 1);
+          registry.get(name).subs.add(sub);
+          return () => {
+            registry.get(name).subs.delete(sub);
+          };
+        }, []);
+        ensureFetched(name);
+        return h(StreamableComponent, { ...p, __name: name });
+      }
+      Dispatcher.displayName = name;
+      named.set(name, Dispatcher);
+      return Dispatcher;
+    }
+    return {
+      getDC,
+      StreamableComponent
+    };
+  }
+
+  // src/bundled.ts
+  function bundledBlob(url) {
+    const blobs = window.__resourceBlobs;
+    const b = blobs ? blobs[url.split("#")[0]] : void 0;
+    return b instanceof Blob ? b : null;
+  }
+
+  // src/cdn.ts
+  var REACT_URL = "https://unpkg.com/react@18.3.1/umd/react.production.min.js";
+  var REACT_SRI = "sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z";
+  var REACT_DOM_URL = "https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js";
+  var REACT_DOM_SRI = "sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1";
+  var BABEL_URL = "https://unpkg.com/@babel/standalone@7.29.0/babel.min.js";
+  var BABEL_SRI = "sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y";
+  function cdnScriptFor(url, sri) {
+    const res = window.__resources;
+    const v = res ? res[url] : void 0;
+    return typeof v === "string" && v ? { src: v } : { src: url, integrity: sri };
+  }
+
+  // src/external.ts
+  var isCustomElementName = (n) => !n.includes(".") && n.includes("-");
+  function isRenderableType(g) {
+    if (typeof g === "function") return !isElementClass(g);
+    return typeof g === "object" && g !== null && typeof g.$$typeof === "symbol";
+  }
+  function resolveDottedPath(root, name) {
+    let cur = root;
+    for (const seg of name.split(".")) {
+      if (cur == null) return void 0;
+      cur = cur[seg];
+    }
+    return cur;
+  }
+  var GLOBAL_POLL_INTERVAL_MS = 50;
+  var GLOBAL_POLL_TIMEOUT_MS = 3e4;
+  function createExternalModules(onResolved) {
+    const cache = /* @__PURE__ */ new Map();
+    let babelLoading = null;
+    const reportedMissing = /* @__PURE__ */ new Map();
+    const polling = /* @__PURE__ */ new Set();
+    function ensureBabel() {
+      if (window.Babel) return Promise.resolve();
+      if (babelLoading) return babelLoading;
+      const babel = cdnScriptFor(BABEL_URL, BABEL_SRI);
+      babelLoading = new Promise((res, rej) => {
+        const s = document.createElement("script");
+        s.src = babel.src;
+        if (babel.integrity) {
+          s.integrity = babel.integrity;
+          s.crossOrigin = "anonymous";
+        }
+        s.onload = () => res();
+        s.onerror = rej;
+        document.head.appendChild(s);
+      });
+      return babelLoading;
+    }
+    const pending = /* @__PURE__ */ new Map();
+    function load(kind, url, after) {
+      const existing = pending.get(url);
+      if (existing) return existing;
+      cache.set(url, null);
+      console.info("[dc-runtime] x-import: loading", url, "(" + kind + ")");
+      const ready = Promise.all([
+        kind === "jsx" ? ensureBabel() : Promise.resolve(),
+        after ?? Promise.resolve()
+      ]);
+      const p = ready.then(() => {
+        const pre = bundledBlob(url);
+        if (pre) return pre.text();
+        return fetch(url).then((r) => {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.text();
+        });
+      }).then((src) => {
+        const code = kind === "jsx" ? window.Babel.transform(src, {
+          filename: url,
+          presets: ["react", "typescript"]
+        }).code : src;
+        const module = { exports: {} };
+        const before = new Set(Object.keys(window));
+        //! nosemgrep: eval-and-function-constructor
+        new Function("React", "module", "exports", "require", code)(
+          getReact(),
+          module,
+          module.exports,
+          () => ({})
+        );
+        const globals = {};
+        for (const k of Object.keys(window)) {
+          if (!before.has(k) && typeof window[k] === "function") {
+            globals[k] = window[k];
+          }
+        }
+        cache.set(url, { mod: module.exports, globals });
+        console.info(
+          "[dc-runtime] x-import: loaded",
+          url,
+          "\u2014 exports:",
+          Object.keys(module.exports),
+          "window globals:",
+          Object.keys(globals)
+        );
+        onResolved();
+      }).catch((e) => {
+        cache.set(url, {
+          mod: {},
+          globals: {},
+          error: "failed to load: " + (e instanceof Error && e.message ? e.message : String(e))
+        });
+        console.error(
+          "[dc-runtime] x-import: FAILED to load",
+          url,
+          "(" + kind + ")",
+          e
+        );
+        onResolved();
+      });
+      pending.set(url, p);
+      return p;
+    }
+    function resolve2(url, name) {
+      const entry = cache.get(url);
+      if (!entry) return null;
+      const { mod, globals } = entry;
+      const C = mod && mod[name] || globals && globals[name] || typeof window !== "undefined" && window[name] || mod && mod.default;
+      if (typeof C === "function") return C;
+      const key = url + "\0" + name;
+      if (!reportedMissing.has(key)) {
+        reportedMissing.set(
+          key,
+          entry.error || 'no export named "' + name + '" (has: ' + Object.keys(mod).join(", ") + ")"
+        );
+        console.error(
+          "[dc-runtime] x-import: module",
+          url,
+          "loaded but has no component named",
+          JSON.stringify(name),
+          "\u2014 available exports:",
+          Object.keys(mod),
+          "window globals:",
+          Object.keys(globals),
+          ". The module must `module.exports = {" + name + "}` or set `window." + name + "`."
+        );
+      }
+      return null;
+    }
+    function waitForGlobal(name) {
+      if (polling.has(name)) return;
+      polling.add(name);
+      const started = Date.now();
+      const isCE = isCustomElementName(name);
+      const tick = () => {
+        const found = isCE ? customElements.get(name) : isRenderableType(resolveDottedPath(window, name));
+        if (found) {
+          polling.delete(name);
+          onResolved();
+          return;
+        }
+        if (Date.now() - started >= GLOBAL_POLL_TIMEOUT_MS) {
+          console.warn(
+            "[dc-runtime] x-import: global",
+            JSON.stringify(name),
+            "never appeared on window after " + GLOBAL_POLL_TIMEOUT_MS + "ms"
+          );
+          return;
+        }
+        setTimeout(tick, GLOBAL_POLL_INTERVAL_MS);
+      };
+      setTimeout(tick, GLOBAL_POLL_INTERVAL_MS);
+    }
+    function resolveGlobal(url, name) {
+      const isCE = isCustomElementName(name);
+      if (!url) {
+        if (isCE) {
+          if (customElements.get(name)) return name;
+          waitForGlobal(name);
+          return null;
+        }
+        const g2 = resolveDottedPath(window, name);
+        if (isRenderableType(g2)) return g2;
+        waitForGlobal(name);
+        return null;
+      }
+      const entry = cache.get(url);
+      if (!entry) return null;
+      if (isCE && customElements.get(name)) return name;
+      const g = entry.globals[name] ?? resolveDottedPath(window, name);
+      if (isRenderableType(g)) return g;
+      if (name.includes(".")) return null;
+      const key = url + "\0global\0" + name;
+      if (!reportedMissing.has(key)) {
+        reportedMissing.set(key, null);
+        if (isCE && !customElements.get(name)) {
+          console.warn(
+            "[dc-runtime] x-import:",
+            url,
+            "loaded but no custom element",
+            JSON.stringify(name),
+            "is registered and window." + name + " is not a function \u2014 rendering <" + name + "> as an unknown element."
+          );
+        }
+      }
+      return name;
+    }
+    function getError(url, name) {
+      const entry = cache.get(url);
+      if (entry?.error) return entry.error;
+      return reportedMissing.get(url + "\0" + name) || null;
+    }
+    return { load, resolve: resolve2, resolveGlobal, getError };
+  }
+  function isElementClass(g) {
+    try {
+      return typeof g === "function" && typeof HTMLElement !== "undefined" && g.prototype instanceof HTMLElement;
+    } catch {
+      return false;
+    }
+  }
+
+  // src/atomics.ts
+  var ATOMIC_CSS = (
+    // layout
+    ".fx{display:flex}.col{display:flex;flex-direction:column}.grid{display:grid}.ac{align-items:center}.jc{justify-content:center}.jb{justify-content:space-between}.f1{flex:1}.noshrink{flex-shrink:0}.wrap{flex-wrap:wrap}.fw5{font-weight:500}.fw6{font-weight:600}.fw7{font-weight:700}.fw8{font-weight:800}.fs11{font-size:11px}.fs12{font-size:12px}.fs13{font-size:13px}.fs14{font-size:14px}.fs15{font-size:15px}.fs16{font-size:16px}.fs20{font-size:20px}.fs22{font-size:22px}.upper{text-transform:uppercase}.tc{text-align:center}.nowrap{white-space:nowrap}.gap8{gap:8px}.gap10{gap:10px}.gap12{gap:12px}.gap16{gap:16px}.gap24{gap:24px}.m0{margin:0}.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}.mb8{margin-bottom:8px}.mb12{margin-bottom:12px}.mb16{margin-bottom:16px}.posrel{position:relative}.posabs{position:absolute}.round{border-radius:50%}.ohide{overflow:hidden}.bbox{box-sizing:border-box}.pointer{cursor:pointer}.w100{width:100%}.b0{border:none}"
+  );
+
+  // src/helmet.ts
+  var DESIGN_DOC_MODE_RE = /<meta\b[^>]*\bname\s*=\s*["']design_doc_mode["'][^>]*\b(?:content|value)\s*=\s*["'](\w+)["']/i;
+  var CANVAS_BG_LIGHT = "#f0eee6";
+  var CANVAS_BG_DARK = "#2e2c26";
+  function createHelmetManager(doc, isStreaming) {
+    const mounted = /* @__PURE__ */ new Set();
+    const live = /* @__PURE__ */ new Map();
+    let designDocMode = null;
+    let canvasStyleEl = null;
+    let appTheme = "light";
+    try {
+      const ds = doc.documentElement.dataset.theme;
+      appTheme = ds === "dark" || ds === "light" ? ds : new URLSearchParams(doc.defaultView?.location.search ?? "").get(
+        "theme"
+      ) === "dark" ? "dark" : "light";
+    } catch {
+    }
+    function applyCanvasBg() {
+      if (!canvasStyleEl) return;
+      const bg = appTheme === "dark" ? CANVAS_BG_DARK : CANVAS_BG_LIGHT;
+      canvasStyleEl.textContent = `html,body{background:${bg}}#dc-root>.sc-host{position:relative}`;
+    }
+    function postDesignMode(mode) {
+      if (window.parent === window) return;
+      try {
+        window.parent.postMessage({ type: "__dc_design_mode", mode }, "*");
+      } catch {
+      }
+    }
+    function setDesignDocMode(mode) {
+      if (mode === designDocMode) return;
+      designDocMode = mode;
+      postDesignMode(mode);
+      if (mode === "canvas") {
+        doc.documentElement.setAttribute("data-dc-canvas", "");
+        canvasStyleEl = doc.createElement("style");
+        canvasStyleEl.setAttribute("data-dc-canvas", "");
+        applyCanvasBg();
+        doc.head.appendChild(canvasStyleEl);
+      } else {
+        doc.documentElement.removeAttribute("data-dc-canvas");
+        canvasStyleEl?.remove();
+        canvasStyleEl = null;
+      }
+    }
+    window.addEventListener("message", (e) => {
+      const type = e.data && e.data.type;
+      if (type === "__dc_theme") {
+        const t = e.data.theme;
+        if (t === "light" || t === "dark") {
+          appTheme = t;
+          applyCanvasBg();
+        }
+        return;
+      }
+      if (!designDocMode || type !== "__dc_probe") return;
+      postDesignMode(designDocMode);
+    });
+    function compile(node) {
+      const raw = [...node.children];
+      const helmetClosed = node.nextSibling != null || node.parentNode?.nextSibling != null;
+      if (node.hasAttribute("data-dc-atomics") && !mounted.has("__dc-atomics")) {
+        mounted.add("__dc-atomics");
+        const el = doc.createElement("style");
+        el.id = "__dc-atomics";
+        el.textContent = ATOMIC_CSS;
+        doc.head.appendChild(el);
+      }
+      return (_vals, ctx) => {
+        const name = ctx && ctx.__name || "";
+        const streaming = !!(name && isStreaming(name));
+        for (let i = 0; i < raw.length; i++) {
+          const child = raw[i];
+          const tag = child.tagName;
+          const mayBePartial = streaming && !helmetClosed && i === raw.length - 1;
+          if (tag === "SCRIPT") {
+            if (mayBePartial) continue;
+            const key = "SCRIPT|" + (child.getAttribute("src") || child.textContent || "");
+            if (mounted.has(key)) continue;
+            mounted.add(key);
+            const el = doc.createElement("script");
+            for (const { name: an, value } of [...child.attributes])
+              el.setAttribute(an, value);
+            if (child.textContent) el.textContent = child.textContent;
+            doc.head.appendChild(el);
+          } else if (tag === "LINK" || tag === "META") {
+            if (mayBePartial) continue;
+            const key = tag + "|" + (child.getAttribute("href") || child.getAttribute("src") || child.outerHTML);
+            if (mounted.has(key)) continue;
+            mounted.add(key);
+            if (tag === "LINK") {
+              const rel = (child.getAttribute("rel") || "").toLowerCase().split(/\s+/);
+              const href = (child.getAttribute("href") || "").trim();
+              const res = window.__resources;
+              const pre = res && rel.includes("stylesheet") && !rel.includes("alternate") ? res[href] : void 0;
+              const blob = typeof pre === "string" && pre ? bundledBlob(pre) : null;
+              if (blob) {
+                const el = doc.createElement("style");
+                if (child.hasAttribute("disabled")) {
+                  el.setAttribute("media", "not all");
+                } else if (child.getAttribute("media")) {
+                  el.setAttribute("media", child.getAttribute("media"));
+                }
+                if (child.getAttribute("title"))
+                  el.setAttribute("title", child.getAttribute("title"));
+                void blob.text().then((css) => {
+                  el.textContent = css;
+                });
+                doc.head.appendChild(el);
+                continue;
+              }
+            }
+            doc.head.appendChild(child.cloneNode(true));
+          } else {
+            const key = name + "|" + i;
+            let el = live.get(key);
+            if (!el || el.tagName !== tag) {
+              if (el) el.remove();
+              el = doc.createElement(tag.toLowerCase());
+              live.set(key, el);
+              doc.head.appendChild(el);
+            }
+            for (const { name: an, value } of [...child.attributes]) {
+              if (el.getAttribute(an) !== value) el.setAttribute(an, value);
+            }
+            if (el.textContent !== child.textContent)
+              el.textContent = child.textContent;
+          }
+        }
+        return null;
+      };
+    }
+    return { compile, setDesignDocMode };
+  }
+
+  // src/pseudo.ts
+  function createPseudoSheet(doc) {
+    let el = null;
+    const cache = /* @__PURE__ */ new Map();
+    let n = 0;
+    return (pseudo, css) => {
+      const k = pseudo + "|" + css;
+      const hit = cache.get(k);
+      if (hit) return hit;
+      if (!el) {
+        el = doc.createElement("style");
+        doc.head.appendChild(el);
+      }
+      const cls = "scp" + (n++).toString(36);
+      const sel = pseudo === "before" || pseudo === "after" ? "." + cls + "::" + pseudo : "." + cls + ":" + pseudo;
+      el.sheet.insertRule(sel + "{" + css + "}", el.sheet.cssRules.length);
+      cache.set(k, cls);
+      return cls;
+    };
+  }
+
+  // src/registry.ts
+  function createRegistry() {
+    const entries = /* @__PURE__ */ Object.create(null);
+    function get(name) {
+      return entries[name] || (entries[name] = {
+        html: "",
+        tpl: null,
+        Logic: null,
+        jsStreaming: false,
+        htmlStreaming: false,
+        ver: 0,
+        subs: /* @__PURE__ */ new Set(),
+        fetched: false
+      });
+    }
+    function bump(name) {
+      const r = get(name);
+      r.ver++;
+      for (const fn of r.subs) fn();
+    }
+    return {
+      entries,
+      get,
+      bump,
+      bumpAll() {
+        for (const n in entries) bump(n);
+      }
+    };
+  }
+
+  // src/runtime.ts
+  var COMPONENT_DIR = ".";
+  function createRuntime(doc = document) {
+    const registry = createRegistry();
+    const pseudoClass = createPseudoSheet(doc);
+    const helmet = createHelmetManager(
+      doc,
+      (name) => registry.get(name).htmlStreaming
+    );
+    const external = createExternalModules(() => registry.bumpAll());
+    const factory = createComponentFactory(registry, ensureFetched);
+    const host = {
+      component: (name) => factory.getDC(name),
+      placeholder: (props) => h(Placeholder, props),
+      helmet: (node) => helmet.compile(node),
+      loadExternal: (kind, url, after) => external.load(kind, url, after),
+      resolveExternal: (url, name) => external.resolve(url, name),
+      resolveExternalGlobal: (url, name) => external.resolveGlobal(url, name),
+      resolveExternalError: (url, name) => external.getError(url, name),
+      pseudoClass
+    };
+    function ensureFetched(name) {
+      const r = registry.get(name);
+      if (r.fetched) return;
+      r.fetched = true;
+      const url = COMPONENT_DIR + "/" + encodeURIComponent(name) + ".dc.html";
+      const res = window.__resources;
+      const pre = res ? res[url] : void 0;
+      const target = typeof pre === "string" && pre ? pre : url;
+      const blob = bundledBlob(target);
+      (blob ? blob.text() : fetch(target).then((res2) => {
+        if (!res2.ok) {
+          console.error(
+            '[dc-runtime] sibling fetch for "' + name + '" failed:',
+            url,
+            "returned",
+            res2.status,
+            "\u2014 the reference renders as an empty placeholder."
+          );
+          return "";
+        }
+        return res2.text();
+      })).then((t) => {
+        if (!t) return;
+        const parsed = parseDcText(t);
+        if (!parsed) {
+          console.error(
+            '[dc-runtime] sibling fetch for "' + name + '":',
+            url,
+            "has no <x-dc> block \u2014 not a Design Component."
+          );
+          return;
+        }
+        if (parsed.props) r.propsMeta = parsed.props;
+        if (parsed.preview) r.preview = parsed.preview;
+        if (parsed.template && !r.html) updateHtml(name, parsed.template);
+        if (parsed.js && !r.Logic) updateJs(name, parsed.js);
+      }).catch(
+        (e) => console.error(
+          '[dc-runtime] sibling fetch for "' + name + '" threw:',
+          url,
+          e
+        )
+      );
+    }
+    let rootName = null;
+    function updateHtml(name, html) {
+      const r = registry.get(name);
+      r.html = html;
+      if (name === rootName) {
+        const mode = DESIGN_DOC_MODE_RE.exec(html)?.[1] ?? null;
+        if (mode || !r.htmlStreaming) helmet.setDesignDocMode(mode);
+      }
+      try {
+        r.tpl = compileTemplate(html, host);
+      } catch (e) {
+        console.error("[dc-runtime] template compile FAILED for", name, e);
+      }
+      registry.bump(name);
+    }
+    function updateJs(name, src) {
+      const r = registry.get(name);
+      const seq = r.jsSeq = (r.jsSeq || 0) + 1;
+      try {
+        const Cls = evalDcLogic(src);
+        if (r.jsSeq !== seq) return;
+        if (typeof Cls !== "function") {
+          r.logicError = name + ".dc.html: <script data-dc-script> must define `class Component extends DCLogic`";
+        } else {
+          r.logicError = null;
+          r.Logic = Cls;
+        }
+      } catch (e) {
+        if (r.jsSeq !== seq) return;
+        console.error(
+          "[dc-runtime] logic class eval FAILED for",
+          name,
+          "\u2014 the template renders with props only.",
+          e
+        );
+        r.logicError = name + ": " + (e instanceof Error && e.message ? e.message : String(e));
+      }
+      registry.bump(name);
+    }
+    function setStreaming(name, kind, on) {
+      const r = registry.get(name);
+      if (kind === "html") r.htmlStreaming = !!on;
+      else r.jsStreaming = !!on;
+      let any = false;
+      for (const n in registry.entries) {
+        const e = registry.entries[n];
+        if (e && (e.htmlStreaming || e.jsStreaming)) {
+          any = true;
+          break;
+        }
+      }
+      doc.documentElement.classList.toggle("sc-dc-streaming", any);
+      registry.bump(name);
+    }
+    function dcUpdate(name, kind, content, streaming) {
+      if (streaming) registry.get(name).fetched = true;
+      if (kind === "html") {
+        setStreaming(name, "html", !!streaming);
+        updateHtml(name, content);
+      } else if (kind === "js") {
+        setStreaming(name, "js", !!streaming);
+        if (!streaming) updateJs(name, content);
+      } else if (kind === "props") {
+        const { props, preview } = parseDataProps(content);
+        const r = registry.get(name);
+        r.propsMeta = props ?? void 0;
+        r.preview = preview;
+        registry.bump(name);
+      }
+    }
+    function setProps(name, overrides) {
+      registry.get(name).propOverrides = overrides && typeof overrides === "object" ? { ...overrides } : null;
+      registry.bump(name);
+    }
+    function adoptParsed(name, parsed) {
+      if (!parsed) return;
+      const r = registry.get(name);
+      if (parsed.props) r.propsMeta = parsed.props;
+      if (parsed.preview) r.preview = parsed.preview;
+      if (parsed.template) updateHtml(name, parsed.template);
+      if (parsed.js) updateJs(name, parsed.js);
+    }
+    return {
+      registry,
+      getDC: factory.getDC,
+      updateHtml,
+      updateJs,
+      dcUpdate,
+      setProps,
+      adoptParsed,
+      setRootName: (name) => {
+        rootName = name;
+      },
+      markFetched: (name) => {
+        registry.get(name).fetched = true;
+      },
+      annotatedTemplate: (name) => {
+        const r = registry.get(name);
+        return r.tpl && r.tpl.__annotated || null;
+      },
+      templateSource: (name) => registry.get(name).html || null,
+      StreamableLogic
+    };
+  }
+
+  // src/stream-state.ts
+  function createStreamTracker(staleMs = 6e4, now = Date.now) {
+    const since = /* @__PURE__ */ new Map();
+    const liveOne = (n) => {
+      const t = since.get(n);
+      if (t === void 0) return false;
+      if (now() - t > staleMs) {
+        since.delete(n);
+        return false;
+      }
+      return true;
+    };
+    return {
+      push(name, streaming, viewportKey) {
+        if (viewportKey === "dc-model") return;
+        if (streaming) since.set(name, now());
+        else since.delete(name);
+      },
+      live(name) {
+        if (name !== void 0) return liveOne(name);
+        for (const n of [...since.keys()]) if (liveOne(n)) return true;
+        return false;
+      }
+    };
+  }
+
+  // src/index.ts
+  function hideRawTemplate() {
+    const s = document.createElement("style");
+    s.textContent = "x-dc{display:none!important}";
+    document.head.appendChild(s);
+  }
+  function loadScript(src, integrity) {
+    return new Promise((resolve2, reject) => {
+      //! nosemgrep: create-script-element
+      const s = document.createElement("script");
+      s.src = src;
+      if (integrity) {
+        s.integrity = integrity;
+        s.crossOrigin = "anonymous";
+      }
+      s.async = false;
+      s.onload = () => resolve2();
+      s.onerror = () => reject(new Error(`failed to load ${src}`));
+      document.head.appendChild(s);
+    });
+  }
+  function loadReactUmd() {
+    const w = window;
+    if (w.React && w.ReactDOM) return Promise.resolve();
+    const react = cdnScriptFor(REACT_URL, REACT_SRI);
+    const reactDom = cdnScriptFor(REACT_DOM_URL, REACT_DOM_SRI);
+    return Promise.all([
+      loadScript(react.src, react.integrity),
+      loadScript(reactDom.src, reactDom.integrity)
+    ]).then(() => void 0);
+  }
+  function init() {
+    const runtime = createRuntime(document);
+    let rootName = "Root";
+    const baseCss = document.createElement("style");
+    baseCss.textContent = BASE_CSS;
+    document.head.prepend(baseCss);
+    const notifyHost = () => {
+      if (window.parent === window) return;
+      const r = runtime.registry.entries[rootName];
+      try {
+        window.parent.postMessage(
+          {
+            type: "__dc_booted",
+            rootName,
+            propsMeta: r && r.propsMeta || null,
+            preview: r && r.preview || null
+          },
+          "*"
+        );
+      } catch {
+      }
+    };
+    const streams = createStreamTracker();
+    const api = {
+      __dcUpdate: (name, kind, content, streaming, viewportKey) => {
+        streams.push(name, streaming, viewportKey);
+        runtime.dcUpdate(name, kind, content, streaming);
+        if (name === rootName && !streaming && kind === "props") notifyHost();
+      },
+      __dcStreaming: (name) => streams.live(name),
+      __dcSetProps: (name, overrides) => runtime.setProps(name, overrides),
+      /** Name of the component currently mounted as the page root — DC tools
+       *  push their template-stream here when targeting "the open page". */
+      __dcRootName: () => rootName,
+      /** Editor bridge — the encoded, `data-dc-tpl`-annotated template source.
+       *  The host editor parses this into its own template DOM so it can map a
+       *  rendered node (carrying the same `data-dc-tpl`) back to the source
+       *  node that emitted it. Returns the encoded form (`sc-camel-*` attrs,
+       *  `<sc-raw-*>`/`<sc-helmet>` tags); the editor decodes on serialize. */
+      __dcAnnotatedTemplate: (name) => runtime.annotatedTemplate(name),
+      /** Editor bridge — the *original* (decoded) template source. */
+      __dcTemplateSource: (name) => runtime.templateSource(name),
+      __dcBoot: () => {
+        rootName = boot(runtime, document) ?? rootName;
+        notifyHost();
+      },
+      __dcRegistry: runtime.registry.entries,
+      getDC: (name) => runtime.getDC(name),
+      // `DCLogic` is the documented base class name; `StreamableLogic` is the
+      // implementation alias kept for any project that already references it.
+      DCLogic: runtime.StreamableLogic,
+      StreamableLogic: runtime.StreamableLogic
+    };
+    Object.assign(window, api);
+    window.__dcContentKeyed = true;
+    if (document.readyState !== "loading") api.__dcBoot();
+    else document.addEventListener("DOMContentLoaded", () => api.__dcBoot());
+  }
+  hideRawTemplate();
+  loadReactUmd().then(init).catch((err) => {
+    console.error("[dc] failed to load React or boot:", err);
+    throw err;
+  });
+})();
+
+</script>
+</head>
+<body>
+<x-dc>
+<helmet data-dc-atomics>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<template id="__bundler_thumbnail" data-bg-color="#f5f6f8">
+  <svg viewBox="0 0 120 80" xmlns="http://www.w3.org/2000/svg">
+    <rect width="120" height="80" fill="#f5f6f8"/>
+    <rect x="12" y="16" width="30" height="48" rx="4" fill="#2563eb"/>
+    <rect x="50" y="16" width="58" height="18" rx="4" fill="#ffffff" stroke="#e6e8ec"/>
+    <rect x="50" y="40" width="58" height="24" rx="4" fill="#ffffff" stroke="#e6e8ec"/>
+  </svg>
+</template>
+<style>
+  body{margin:0}
+  *{box-sizing:border-box}
+  ::selection{background:#bfdbfe}
+  a{color:#2563eb}
+  a:hover{color:#1d4ed8}
+  .v2-input{font-family:inherit}
+  .v2-input:focus{outline:2px solid #2563eb;outline-offset:1px}
+  @keyframes v2spin{to{transform:rotate(360deg)}}
+  @keyframes v2pulse{0%,100%{opacity:1}50%{opacity:.35}}
+</style>
+</helmet>
+
+<div style="display:flex;height:100vh;width:100%;background:#f5f6f8;font-family:'Instrument Sans',system-ui,sans-serif;color:#141a22;overflow:hidden">
+
+  <!-- ============ SIDEBAR ============ -->
+  <div style="width:232px;flex:none;background:#ffffff;border-right:1px solid #e6e8ec;display:flex;flex-direction:column;padding:20px 14px 16px">
+    <div style="display:flex;align-items:center;gap:10px;padding:0 8px;margin-bottom:6px">
+      <div style="width:30px;height:30px;border-radius:8px;background:#2563eb;color:#fff;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none">M</div>
+      <div>
+        <div style="font-weight:700;font-size:14px;letter-spacing:-0.01em">MayaMedia</div>
+        <div style="font-size:10.5px;color:#8a93a1">Agency Pro · $497/mo</div>
+      </div>
+    </div>
+    <div style="height:1px;background:#eef0f3;margin:14px 0"></div>
+    <sc-for list="{{ navSections }}" as="sec" hint-placeholder-count="3">
+      <div style="padding:0 8px;margin:10px 0 5px;font-size:9.5px;font-weight:700;letter-spacing:.09em;color:#aeb5c0">{{ sec.title }}</div>
+      <sc-for list="{{ sec.items }}" as="item" hint-placeholder-count="3">
+        <sc-if value="{{ item.active }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;margin-bottom:1px;font-size:13px;font-weight:600;background:#eef2ff;color:#2563eb">
+            <div style="width:6px;height:6px;border-radius:2px;background:#2563eb;flex:none"></div>
+            <span style="flex:1">{{ item.label }}</span>
+            <sc-if value="{{ item.hasBadge }}" hint-placeholder-val="{{ false }}">
+              <span style="flex:none;min-width:17px;height:17px;border-radius:9px;background:#dc2626;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px">{{ item.badge }}</span>
+            </sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{ item.inactive }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;margin-bottom:1px;font-size:13px;font-weight:500;color:#5b6472" style-hover="background:#f5f6f8">
+            <div style="width:6px;height:6px;border-radius:2px;background:#d9dde3;flex:none"></div>
+            <span style="flex:1">{{ item.label }}</span>
+            <sc-if value="{{ item.hasBadge }}" hint-placeholder-val="{{ false }}">
+              <span style="flex:none;min-width:17px;height:17px;border-radius:9px;background:#dc2626;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px">{{ item.badge }}</span>
+            </sc-if>
+          </div>
+        </sc-if>
+      </sc-for>
+    </sc-for>
+    <div style="margin-top:auto;padding:12px 8px 0;border-top:1px solid #eef0f3;font-size:11px;color:#8a93a1;line-height:1.55">
+      Working prototype from the <a href="https://docs.google.com/presentation/d/1MPWXn5IbJnnevfGbnw5TznHSMpznf8B8oEdrNwej8G4/edit?usp=sharing" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline">Agency Success case study</a> · Deliverable 4
+    </div>
+  </div>
+
+  <!-- ============ MAIN ============ -->
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+
+    <!-- top bar -->
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 28px;border-bottom:1px solid #e6e8ec;background:#fff;flex:none">
+      <div style="display:flex;gap:3px;background:#f0f1f4;padding:4px;border-radius:10px">
+        <sc-if value="{{ isBuilder }}" hint-placeholder-val="{{ true }}">
+          <div style="padding:7px 16px;border-radius:7px;font-size:13px;font-weight:600;background:#fff;color:#141a22;box-shadow:0 1px 2px rgba(0,0,0,.07)">Face 01 · Offer Builder</div>
+        </sc-if>
+        <sc-if value="{{ isRadar }}" hint-placeholder-val="{{ false }}">
+          <div onClick="{{ goToBuilder }}" style="padding:7px 16px;border-radius:7px;font-size:13px;font-weight:600;color:#5b6472;cursor:pointer">Face 01 · Offer Builder</div>
+        </sc-if>
+        <sc-if value="{{ isRadar }}" hint-placeholder-val="{{ false }}">
+          <div style="padding:7px 16px;border-radius:7px;font-size:13px;font-weight:600;background:#fff;color:#141a22;box-shadow:0 1px 2px rgba(0,0,0,.07)">Face 02 · Revenue Radar</div>
+        </sc-if>
+        <sc-if value="{{ isBuilder }}" hint-placeholder-val="{{ true }}">
+          <div onClick="{{ goToRadar }}" style="padding:7px 16px;border-radius:7px;font-size:13px;font-weight:600;color:#5b6472;cursor:pointer">Face 02 · Revenue Radar</div>
+        </sc-if>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <div style="font-size:11.5px;color:#8a93a1">One system, two moments: the day she launches &amp; the day revenue leaks</div>
+        <div style="width:28px;height:28px;border-radius:50%;background:#fde68a;color:#92400e;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">M</div>
+      </div>
+    </div>
+
+    <div style="flex:1;overflow:auto">
+
+      <!-- ══════════ OFFER BUILDER ══════════ -->
+      <sc-if value="{{ isBuilder }}" hint-placeholder-val="{{ true }}">
+        <div style="max-width:1120px;margin:0 auto;padding:26px 32px 64px">
+
+          <!-- step rail -->
+          <div style="display:flex;align-items:center;margin-bottom:26px">
+            <sc-for list="{{ stepList }}" as="s" hint-placeholder-count="4">
+              <div onClick="{{ s.onClick }}" style="display:flex;align-items:center;gap:9px;cursor:pointer">
+                <sc-if value="{{ s.isCurrent }}" hint-placeholder-val="{{ false }}">
+                  <div style="width:27px;height:27px;border-radius:50%;background:#2563eb;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 4px #dbe7fd">{{ s.n }}</div>
+                  <div><div style="font-size:13px;font-weight:700">{{ s.label }}</div><div style="font-size:10px;color:#8a93a1">{{ s.sub }}</div></div>
+                </sc-if>
+                <sc-if value="{{ s.isDone }}" hint-placeholder-val="{{ false }}">
+                  <div style="width:27px;height:27px;border-radius:50%;background:#d9f2e4;color:#15803d;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</div>
+                  <div><div style="font-size:13px;font-weight:600;color:#5b6472">{{ s.label }}</div><div style="font-size:10px;color:#aeb5c0">{{ s.sub }}</div></div>
+                </sc-if>
+                <sc-if value="{{ s.isUpcoming }}" hint-placeholder-val="{{ false }}">
+                  <div style="width:27px;height:27px;border-radius:50%;border:2px solid #2563eb;color:#2563eb;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">{{ s.n }}</div>
+                  <div><div style="font-size:13px;font-weight:600;color:#5b6472">{{ s.label }}</div><div style="font-size:10px;color:#aeb5c0">{{ s.sub }}</div></div>
+                </sc-if>
+                <sc-if value="{{ s.isLocked }}" hint-placeholder-val="{{ true }}">
+                  <div style="width:27px;height:27px;border-radius:50%;background:#eef0f3;color:#aeb5c0;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center">{{ s.n }}</div>
+                  <div><div style="font-size:13px;font-weight:500;color:#aeb5c0">{{ s.label }}</div><div style="font-size:10px;color:#c9ced6">{{ s.sub }}</div></div>
+                </sc-if>
+              </div>
+              <div style="flex:none;width:44px;height:1px;background:#dfe3e8;margin:0 14px"></div>
+            </sc-for>
+          </div>
+
+          <!-- ── STEP 1 · INTERVIEW ── -->
+          <sc-if value="{{ isStep1 }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;gap:24px;align-items:flex-start">
+              <div style="background:#fff;border:1px solid #e6e8ec;border-radius:16px;padding:38px 44px;flex:1;min-width:0;max-width:660px">
+                <div style="font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#2563eb;margin-bottom:10px">SCREEN 01 · THE INTERVIEW</div>
+                <div style="font-size:27px;font-weight:700;letter-spacing:-0.015em;margin-bottom:8px">Three questions. Then a business.</div>
+                <div style="font-size:14px;color:#5b6472;margin-bottom:32px;line-height:1.55;text-wrap:pretty">Plain language on the surface. Underneath, each answer keys the Success Graph — the outcome data of thousands of agencies who already walked this road.</div>
+
+                <div style="margin-bottom:24px">
+                  <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px">
+                    <div style="font-size:13.5px;font-weight:600">Who do you serve, and where?</div>
+                    <div style="font-size:10.5px;color:#aeb5c0;font-family:ui-monospace,monospace">→ vertical + region</div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <sc-if value="{{ isDental }}" hint-placeholder-val="{{ true }}">
+                      <div style="padding:10px 18px;border-radius:10px;background:#2563eb;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer">🦷&nbsp; Dental clinics · Austin, TX</div>
+                    </sc-if>
+                    <sc-if value="{{ isHomeServices }}" hint-placeholder-val="{{ false }}">
+                      <div onClick="{{ selectDental }}" style="padding:10px 18px;border-radius:10px;background:#f0f1f4;color:#5b6472;font-size:13.5px;font-weight:600;cursor:pointer" style-hover="background:#e8eaee">🦷&nbsp; Dental clinics · Austin, TX</div>
+                    </sc-if>
+                    <sc-if value="{{ isHomeServices }}" hint-placeholder-val="{{ false }}">
+                      <div style="padding:10px 18px;border-radius:10px;background:#2563eb;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer">🔧&nbsp; Home services · Austin, TX</div>
+                    </sc-if>
+                    <sc-if value="{{ isDental }}" hint-placeholder-val="{{ true }}">
+                      <div onClick="{{ selectHomeServices }}" style="padding:10px 18px;border-radius:10px;background:#f0f1f4;color:#5b6472;font-size:13.5px;font-weight:600;cursor:pointer" style-hover="background:#e8eaee">🔧&nbsp; Home services · Austin, TX</div>
+                    </sc-if>
+                  </div>
+                </div>
+
+                <div style="margin-bottom:24px">
+                  <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px">
+                    <div style="font-size:13.5px;font-weight:600">What have you done for them so far?</div>
+                    <div style="font-size:10.5px;color:#aeb5c0;font-family:ui-monospace,monospace">→ experience</div>
+                  </div>
+                  <input class="v2-input" value="{{ answers.experience }}" onChange="{{ onExperienceChange }}" style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #dfe3e8;font-size:13.5px;color:#141a22;background:#fff"/>
+                </div>
+
+                <div style="margin-bottom:34px">
+                  <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px">
+                    <div style="font-size:13.5px;font-weight:600">What would make this worth it, in your words?</div>
+                    <div style="font-size:10.5px;color:#aeb5c0;font-family:ui-monospace,monospace">→ revenue goal</div>
+                  </div>
+                  <input class="v2-input" value="{{ answers.goal }}" onChange="{{ onGoalChange }}" style="width:100%;padding:12px 14px;border-radius:10px;border:1px solid #dfe3e8;font-size:13.5px;color:#141a22;background:#fff"/>
+                  <div style="font-size:11.5px;color:#8a93a1;margin-top:7px">e.g. "Replace my retainer income — about $8K a month"</div>
+                </div>
+
+                <div style="display:flex;align-items:center;gap:14px">
+                  <div onClick="{{ nextStep }}" style="display:inline-flex;align-items:center;gap:7px;background:#141a22;color:#fff;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Generate my {{ vertical.osName }} →</div>
+                  <div style="font-size:11.5px;color:#8a93a1">Takes seconds. Everything is yours to change.</div>
+                </div>
+              </div>
+
+              <sc-if value="{{ showAnnotations }}" hint-placeholder-val="{{ true }}">
+                <div style="width:252px;flex:none;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px dashed #d9dde3;border-radius:12px">
+                  <div>
+                    <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;padding:3px 8px;border-radius:5px;margin-bottom:8px">DESIGN NOTE · NOT SHOWN TO MAYA</div>
+                    <div style="font-size:11.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em">WHY THIS SCREEN</div>
+                  </div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">Plain language, structured extraction.</b> Three casual answers resolve to vertical, region, experience and goal — the Graph's four keys.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">The mono tags show the mapping.</b> Each question is honest about what it feeds. No dark patterns; trust in the guidance is the product.</div>
+                  <div style="font-size:11px;color:#8a93a1;border-top:1px dashed #e6e8ec;padding-top:10px">📄 Case study, p.27 — Screen 01 · The Interview</div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <!-- ── STEP 2 · PRESCRIPTION ── -->
+          <sc-if value="{{ isStep2 }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:24px;align-items:flex-start">
+              <div style="background:#fff;border:1px solid #e6e8ec;border-radius:16px;padding:34px 38px;flex:1;min-width:0">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:4px">
+                  <div>
+                    <div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#8a93a1;margin-bottom:8px">SAAS CONFIGURATOR&nbsp;›&nbsp;NEW PLAN — GENERATED FROM YOUR 3 ANSWERS</div>
+                    <div style="font-size:25px;font-weight:700;letter-spacing:-0.015em">{{ vertical.planName }}</div>
+                  </div>
+                  <sc-if value="{{ editMode }}" hint-placeholder-val="{{ false }}">
+                    <div onClick="{{ toggleEdit }}" style="flex:none;background:#141a22;color:#fff;font-size:12.5px;font-weight:600;padding:8px 15px;border-radius:9px;cursor:pointer">Done editing</div>
+                  </sc-if>
+                  <sc-if value="{{ notEditMode }}" hint-placeholder-val="{{ true }}">
+                    <div onClick="{{ toggleEdit }}" style="flex:none;background:#fff;border:1px solid #dfe3e8;color:#141a22;font-size:12.5px;font-weight:600;padding:8px 15px;border-radius:9px;cursor:pointer" style-hover="background:#f5f6f8">Edit ✎</div>
+                  </sc-if>
+                </div>
+                <div style="font-size:13.5px;color:#5b6472;margin-bottom:26px;line-height:1.55;text-wrap:pretty">The plan your clinics will subscribe to. We pre-filled the money-making parts; every one shows its reasoning, and every one is yours to change.</div>
+
+                <!-- PRICE + HISTOGRAM -->
+                <div style="border:1px solid #eef0f3;border-radius:14px;padding:20px 22px;margin-bottom:16px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                    <div style="font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#8a93a1">MONTHLY PRICE TO YOUR CLIENT</div>
+                    <div onClick="{{ toggleTiers }}" style="font-size:11.5px;font-weight:700;color:#2563eb;cursor:pointer">
+                      <sc-if value="{{ notShowTiers }}" hint-placeholder-val="{{ true }}"><span>Split into 3 tiers ▾</span></sc-if>
+                      <sc-if value="{{ showTiers }}" hint-placeholder-val="{{ false }}"><span>Back to single price ▴</span></sc-if>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;gap:28px;align-items:flex-end;margin-bottom:14px;flex-wrap:wrap">
+                    <div>
+                      <sc-if value="{{ notEditMode }}" hint-placeholder-val="{{ true }}">
+                        <div style="font-size:36px;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums">${{ recommended }}<span style="font-size:15px;font-weight:600;color:#8a93a1">/mo</span></div>
+                      </sc-if>
+                      <sc-if value="{{ editMode }}" hint-placeholder-val="{{ false }}">
+                        <div style="display:flex;align-items:baseline;gap:6px">
+                          <span style="font-size:26px;font-weight:700;color:#8a93a1">$</span>
+                          <input class="v2-input" value="{{ recommended }}" onChange="{{ onPriceChange }}" style="width:118px;font-size:28px;font-weight:700;border:1px solid #dfe3e8;border-radius:9px;padding:4px 10px;color:#141a22"/>
+                          <span style="font-size:15px;font-weight:600;color:#8a93a1">/mo</span>
+                        </div>
+                      </sc-if>
+                      <div style="font-size:11.5px;color:#8a93a1;margin-top:4px">{{ pctAtOrAbove }}% of surviving {{ vertical.shortLabel }} agencies price at or above this</div>
+                    </div>
+                    <div style="flex:1;min-width:260px">
+                      <div style="display:flex;align-items:flex-end;gap:5px;height:74px">
+                        <sc-for list="{{ histogram }}" as="h" hint-placeholder-count="6">
+                          <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px">
+                            <sc-if value="{{ h.isHer }}" hint-placeholder-val="{{ false }}">
+                              <div style="font-size:9px;font-weight:700;color:#2563eb;white-space:nowrap">YOU</div>
+                              <div style="width:100%;border-radius:4px 4px 0 0;background:#2563eb;height:{{ h.px }}px"></div>
+                            </sc-if>
+                            <sc-if value="{{ h.notHer }}" hint-placeholder-val="{{ true }}">
+                              <div style="width:100%;border-radius:4px 4px 0 0;background:#dbe1e9;height:{{ h.px }}px"></div>
+                            </sc-if>
+                            <div style="font-size:9px;color:#aeb5c0;font-family:ui-monospace,monospace">{{ h.label }}</div>
+                          </div>
+                        </sc-for>
+                      </div>
+                      <div style="font-size:10px;color:#aeb5c0;margin-top:5px;text-align:center">Price distribution · {{ vertical.label }}, your region · surviving agencies only</div>
+                    </div>
+                  </div>
+
+                  <sc-if value="{{ showTiers }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;gap:12px;margin-bottom:14px">
+                      <sc-for list="{{ tiers }}" as="t" hint-placeholder-count="3">
+                        <div style="flex:1;min-width:0">
+                          <sc-if value="{{ t.recommended }}" hint-placeholder-val="{{ false }}">
+                            <div style="border:1.5px solid #2563eb;border-radius:11px;padding:15px;background:#f4f7fe">
+                              <div style="font-size:10px;font-weight:700;color:#2563eb;letter-spacing:.05em;margin-bottom:6px">{{ t.name }} · PRE-SELECTED</div>
+                              <div style="font-size:21px;font-weight:700;margin-bottom:9px;font-variant-numeric:tabular-nums">${{ t.price }}<span style="font-size:12px;color:#8a93a1;font-weight:600">/mo</span></div>
+                              <div style="display:flex;flex-direction:column;gap:5px">
+                                <sc-for list="{{ t.features }}" as="f" hint-placeholder-count="3">
+                                  <div style="font-size:11.5px;color:#1e3a8a;line-height:1.4">✓ {{ f }}</div>
+                                </sc-for>
+                              </div>
+                            </div>
+                          </sc-if>
+                          <sc-if value="{{ t.notRecommended }}" hint-placeholder-val="{{ true }}">
+                            <div style="border:1px solid #eef0f3;border-radius:11px;padding:15px">
+                              <div style="font-size:10px;font-weight:700;color:#8a93a1;letter-spacing:.05em;margin-bottom:6px">{{ t.name }}</div>
+                              <div style="font-size:21px;font-weight:700;margin-bottom:9px;font-variant-numeric:tabular-nums">${{ t.price }}<span style="font-size:12px;color:#8a93a1;font-weight:600">/mo</span></div>
+                              <div style="display:flex;flex-direction:column;gap:5px">
+                                <sc-for list="{{ t.features }}" as="f" hint-placeholder-count="3">
+                                  <div style="font-size:11.5px;color:#5b6472;line-height:1.4">✓ {{ f }}</div>
+                                </sc-for>
+                              </div>
+                            </div>
+                          </sc-if>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+
+                  <div style="display:flex;gap:9px;align-items:flex-start;background:#f4f7fe;border-radius:10px;padding:11px 13px">
+                    <div style="font-size:9.5px;font-weight:700;color:#2563eb;letter-spacing:.05em;flex:none;font-family:ui-monospace,monospace;background:#dbe7fd;border-radius:4px;padding:2px 6px">GRAPH</div>
+                    <div style="font-size:12.5px;color:#1e3a8a;line-height:1.55">{{ vertical.label }} agencies in your region charge ${{ priceLow }}–${{ priceHigh }}/mo. We set you at ${{ recommended }}. Pricing below ${{ priceLow }} correlates with faster client churn in this vertical — cheap plans attract clients who leave.</div>
+                  </div>
+                </div>
+
+                <!-- MARGIN -->
+                <div style="border:1px solid #eef0f3;border-radius:14px;padding:20px 22px;margin-bottom:16px">
+                  <div style="font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:4px">REBILL USAGE TO THIS CLIENT</div>
+                  <div style="font-size:12.5px;color:#5b6472;margin-bottom:14px">SMS, email, voice &amp; AI — marked up at the network's recommended rate.</div>
+                  <sc-if value="{{ notEditMode }}" hint-placeholder-val="{{ true }}">
+                    <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;flex-wrap:wrap">
+                      <div style="background:#f5f6f8;border-radius:9px;padding:10px 16px;text-align:center"><div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">${{ costPerMsg }}</div><div style="font-size:9.5px;color:#8a93a1;font-weight:600;letter-spacing:.04em">YOUR COST / MSG</div></div>
+                      <div style="font-size:15px;color:#aeb5c0">→</div>
+                      <div style="background:#f5f6f8;border-radius:9px;padding:10px 16px;text-align:center"><div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">${{ payPerMsg }}</div><div style="font-size:9.5px;color:#8a93a1;font-weight:600;letter-spacing:.04em">CLIENT PAYS / MSG</div></div>
+                      <div style="font-size:15px;color:#aeb5c0">=</div>
+                      <div style="background:#e9f7f0;border-radius:9px;padding:10px 16px;text-align:center"><div style="font-size:18px;font-weight:700;color:#15803d;font-variant-numeric:tabular-nums">+${{ keepPerClient }}</div><div style="font-size:9.5px;color:#4c9d73;font-weight:600;letter-spacing:.04em">YOU KEEP / CLIENT / MO</div></div>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ editMode }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;gap:18px;margin-bottom:14px;align-items:flex-end;flex-wrap:wrap">
+                      <div>
+                        <div style="font-size:10px;color:#8a93a1;font-weight:600;margin-bottom:4px">YOUR COST / MSG</div>
+                        <input class="v2-input" value="{{ costPerMsg }}" onChange="{{ onCostChange }}" style="width:76px;font-size:16px;font-weight:700;border:1px solid #dfe3e8;border-radius:8px;padding:6px 9px"/>
+                      </div>
+                      <div>
+                        <div style="font-size:10px;color:#8a93a1;font-weight:600;margin-bottom:4px">CLIENT PAYS / MSG</div>
+                        <input class="v2-input" value="{{ payPerMsg }}" onChange="{{ onPayChange }}" style="width:76px;font-size:16px;font-weight:700;border:1px solid #dfe3e8;border-radius:8px;padding:6px 9px"/>
+                      </div>
+                      <div style="background:#e9f7f0;border-radius:9px;padding:10px 16px;text-align:center"><div style="font-size:18px;font-weight:700;color:#15803d;font-variant-numeric:tabular-nums">+${{ keepPerClient }}</div><div style="font-size:9.5px;color:#4c9d73;font-weight:600;letter-spacing:.04em">YOU KEEP / CLIENT / MO</div></div>
+                    </div>
+                  </sc-if>
+                  <div style="display:flex;gap:9px;align-items:flex-start;background:#f4f7fe;border-radius:10px;padding:11px 13px">
+                    <div style="font-size:9.5px;font-weight:700;color:#2563eb;letter-spacing:.05em;flex:none;font-family:ui-monospace,monospace;background:#dbe7fd;border-radius:4px;padding:2px 6px">GRAPH</div>
+                    <div style="font-size:12.5px;color:#1e3a8a;line-height:1.55">Left off, this plan loses you money on every active client — the single most common config gap between profitable and stalled agencies. We pre-filled the markup and showed the math. Confirm to continue.</div>
+                  </div>
+                </div>
+
+                <!-- SNAPSHOT -->
+                <div style="border:1px solid #eef0f3;border-radius:14px;padding:20px 22px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:16px">
+                  <div>
+                    <div style="font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:7px">SNAPSHOT APPLIED ON SIGNUP</div>
+                    <div style="font-size:15px;font-weight:700;margin-bottom:3px">{{ snapshotName }}</div>
+                    <div style="font-size:12.5px;color:#5b6472;margin-bottom:8px">{{ snapshotDesc }}</div>
+                    <div style="display:inline-block;font-size:10px;color:#5b6472;font-family:ui-monospace,monospace;background:#f5f6f8;border:1px solid #eef0f3;border-radius:5px;padding:3px 8px">provenance: ranked by client retention, not downloads</div>
+                  </div>
+                  <div style="flex:none;background:#e9f7f0;color:#15803d;font-size:11.5px;font-weight:700;padding:7px 12px;border-radius:20px;white-space:nowrap">{{ retentionNote }}</div>
+                </div>
+
+                <!-- GOAL MATH -->
+                <div style="border:1px solid #eef0f3;border-radius:14px;padding:20px 22px;margin-bottom:26px">
+                  <div style="font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:10px">YOUR GOAL, TRANSLATED</div>
+                  <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+                    <div style="font-size:19px;font-weight:700;font-variant-numeric:tabular-nums">{{ goalDisplay }}</div>
+                    <div style="font-size:13px;color:#8a93a1">÷ ${{ recommended }}/client =</div>
+                    <div style="font-size:19px;font-weight:700;color:#2563eb">{{ clientsNeeded }} clients</div>
+                    <div style="font-size:12px;color:#8a93a1">or {{ clientsNeededAddon }} with the {{ addonName }} add-on attached</div>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+                    <sc-for list="{{ goalDots }}" as="d" hint-placeholder-count="15">
+                      <sc-if value="{{ d.first }}" hint-placeholder-val="{{ false }}">
+                        <div style="width:22px;height:22px;border-radius:50%;background:#2563eb;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center">1</div>
+                      </sc-if>
+                      <sc-if value="{{ d.rest }}" hint-placeholder-val="{{ true }}">
+                        <div style="width:22px;height:22px;border-radius:50%;border:1.5px dashed #c9ced6"></div>
+                      </sc-if>
+                    </sc-for>
+                    <sc-if value="{{ hasGoalOverflow }}" hint-placeholder-val="{{ false }}">
+                      <div style="font-size:11px;color:#8a93a1;font-weight:600">{{ goalOverflowLabel }}</div>
+                    </sc-if>
+                  </div>
+                  <div style="font-size:12px;color:#5b6472">Client #1 is the activation event. {{ vertical.label }} agencies on this playbook typically land theirs within <b style="color:#141a22">30 days</b>.</div>
+                </div>
+
+                <div style="display:flex;gap:12px;align-items:center">
+                  <div onClick="{{ nextStep }}" style="background:#141a22;color:#fff;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Publish plan &amp; go live</div>
+                  <div onClick="{{ togglePreview }}" style="background:#fff;border:1px solid #dfe3e8;color:#141a22;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#f5f6f8">Preview as client</div>
+                </div>
+
+                <sc-if value="{{ showClientPreview }}" hint-placeholder-val="{{ false }}">
+                  <div style="margin-top:20px;border:1px solid #e6e8ec;border-radius:16px;padding:26px 28px;background:#fbfbfc">
+                    <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#4b5563;background:#eef0f3;padding:3px 9px;border-radius:5px;margin-bottom:16px">WHAT YOUR CLIENT SEES · YOUR WHITE-LABELED PRICING PAGE</div>
+                    <div style="text-align:center;margin-bottom:22px">
+                      <div style="font-size:19px;font-weight:700;margin-bottom:4px">{{ snapshotName }}</div>
+                      <div style="font-size:13px;color:#5b6472">{{ snapshotDesc }}</div>
+                    </div>
+                    <sc-if value="{{ notShowTiers }}" hint-placeholder-val="{{ true }}">
+                      <div style="max-width:290px;margin:0 auto;border:1.5px solid #2563eb;border-radius:14px;padding:24px;text-align:center;background:#fff;box-shadow:0 8px 20px rgba(37,99,235,.10)">
+                        <div style="font-size:12px;font-weight:700;color:#2563eb;margin-bottom:8px;letter-spacing:.04em">GROWTH PLAN</div>
+                        <div style="font-size:34px;font-weight:700;margin-bottom:16px;font-variant-numeric:tabular-nums">${{ recommended }}<span style="font-size:14px;color:#8a93a1;font-weight:600">/mo</span></div>
+                        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;text-align:left">
+                          <div style="font-size:12.5px;color:#374151">✓ Appointment &amp; recall automation</div>
+                          <div style="font-size:12.5px;color:#374151">✓ Review-request sequences</div>
+                          <div style="font-size:12.5px;color:#374151">✓ Monthly performance report</div>
+                        </div>
+                        <div style="background:#2563eb;color:#fff;font-size:13px;font-weight:700;padding:11px;border-radius:9px">Get started</div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ showTiers }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;gap:14px;justify-content:center">
+                        <sc-for list="{{ tiers }}" as="t" hint-placeholder-count="3">
+                          <div style="flex:1;max-width:186px;text-align:center">
+                            <sc-if value="{{ t.recommended }}" hint-placeholder-val="{{ false }}">
+                              <div style="border:1.5px solid #2563eb;border-radius:14px;padding:20px 15px;background:#fff;box-shadow:0 8px 20px rgba(37,99,235,.12)">
+                                <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.05em;color:#fff;background:#2563eb;padding:3px 9px;border-radius:20px;margin-bottom:10px">MOST POPULAR</div>
+                                <div style="font-size:13.5px;font-weight:700;margin-bottom:6px">{{ t.name }}</div>
+                                <div style="font-size:25px;font-weight:700;margin-bottom:13px;font-variant-numeric:tabular-nums">${{ t.price }}<span style="font-size:11.5px;color:#8a93a1;font-weight:600">/mo</span></div>
+                                <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:17px;text-align:left">
+                                  <sc-for list="{{ t.features }}" as="f" hint-placeholder-count="3">
+                                    <div style="font-size:11px;color:#374151;line-height:1.4">✓ {{ f }}</div>
+                                  </sc-for>
+                                </div>
+                                <div style="background:#2563eb;color:#fff;font-size:12.5px;font-weight:700;padding:10px;border-radius:9px">Choose plan</div>
+                              </div>
+                            </sc-if>
+                            <sc-if value="{{ t.notRecommended }}" hint-placeholder-val="{{ true }}">
+                              <div style="border:1px solid #e6e8ec;border-radius:14px;padding:20px 15px;background:#fff;margin-top:34px">
+                                <div style="font-size:13.5px;font-weight:700;margin-bottom:6px">{{ t.name }}</div>
+                                <div style="font-size:25px;font-weight:700;margin-bottom:13px;font-variant-numeric:tabular-nums">${{ t.price }}<span style="font-size:11.5px;color:#8a93a1;font-weight:600">/mo</span></div>
+                                <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:17px;text-align:left">
+                                  <sc-for list="{{ t.features }}" as="f" hint-placeholder-count="3">
+                                    <div style="font-size:11px;color:#5b6472;line-height:1.4">✓ {{ f }}</div>
+                                  </sc-for>
+                                </div>
+                                <div style="background:#f0f1f4;color:#141a22;font-size:12.5px;font-weight:700;padding:10px;border-radius:9px">Choose plan</div>
+                              </div>
+                            </sc-if>
+                          </div>
+                        </sc-for>
+                      </div>
+                    </sc-if>
+                  </div>
+                </sc-if>
+              </div>
+
+              <sc-if value="{{ showAnnotations }}" hint-placeholder-val="{{ true }}">
+                <div style="width:252px;flex:none;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px dashed #d9dde3;border-radius:12px">
+                  <div>
+                    <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;padding:3px 8px;border-radius:5px;margin-bottom:8px">DESIGN NOTE · NOT SHOWN TO MAYA</div>
+                    <div style="font-size:11.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em">WHY THIS SCREEN</div>
+                  </div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">1 · The distribution, shown openly.</b> She sees where she sits among surviving agencies — so she can deviate deliberately, not blindly.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">2 · Margin made unmissable.</b> The cost → pays → keep equation means she cannot unknowingly lose money. Opinionated, never silent.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">3 · Goal as countable dots.</b> "$8K/mo" becomes 15 circles, the first one already labeled. A number she can chase.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">4 · Provenance everywhere.</b> Every GRAPH chip cites the network. That is what separates a prescription from a template.</div>
+                  <div style="font-size:11px;color:#8a93a1;border-top:1px dashed #e6e8ec;padding-top:10px">📄 Case study, p.28 — Face 01, The Hero Screen</div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <!-- ── STEP 3 · ASSEMBLY ── -->
+          <sc-if value="{{ isStep3 }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:24px;align-items:flex-start">
+              <div style="background:#fff;border:1px solid #e6e8ec;border-radius:16px;padding:36px 42px;flex:1;min-width:0;max-width:680px">
+                <div style="font-size:10.5px;font-weight:700;letter-spacing:.08em;color:#2563eb;margin-bottom:10px">SCREEN 03 · THE ASSEMBLY</div>
+                <div style="font-size:24px;font-weight:700;letter-spacing:-0.015em;margin-bottom:8px">Your {{ vertical.osName }} deploys.</div>
+                <div style="font-size:13.5px;color:#5b6472;margin-bottom:22px;line-height:1.55;text-wrap:pretty">Six components, each carrying a provenance tag — the reason it earned its place, drawn from agencies that already succeeded.</div>
+
+                <div style="height:5px;border-radius:3px;background:#eef0f3;overflow:hidden;margin-bottom:20px">
+                  <div style="height:100%;border-radius:3px;background:#2563eb;width:{{ deployPct }}%;transition:width .4s"></div>
+                </div>
+
+                <div style="display:flex;flex-direction:column;margin-bottom:26px">
+                  <sc-for list="{{ assemblySteps }}" as="a" hint-placeholder-count="6">
+                    <div style="display:flex;gap:13px;padding:13px 0;border-bottom:1px solid #f0f1f4">
+                      <sc-if value="{{ a.done }}" hint-placeholder-val="{{ false }}">
+                        <div style="width:21px;height:21px;border-radius:50%;background:#d9f2e4;color:#15803d;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px">✓</div>
+                      </sc-if>
+                      <sc-if value="{{ a.active }}" hint-placeholder-val="{{ false }}">
+                        <div style="width:21px;height:21px;border-radius:50%;border:2.5px solid #2563eb;border-top-color:transparent;flex:none;margin-top:1px;animation:v2spin .7s linear infinite"></div>
+                      </sc-if>
+                      <sc-if value="{{ a.pending }}" hint-placeholder-val="{{ true }}">
+                        <div style="width:21px;height:21px;border-radius:50%;border:2px solid #e6e8ec;flex:none;margin-top:1px"></div>
+                      </sc-if>
+                      <div style="min-width:0">
+                        <div style="font-size:13.5px;font-weight:600">{{ a.label }}</div>
+                        <div style="display:inline-block;font-size:10px;color:#5b6472;font-family:ui-monospace,monospace;background:#f5f6f8;border:1px solid #eef0f3;border-radius:5px;padding:2px 7px;margin-top:5px">{{ a.note }}</div>
+                      </div>
+                    </div>
+                  </sc-for>
+                </div>
+
+                <sc-if value="{{ notDeployed }}" hint-placeholder-val="{{ true }}">
+                  <div onClick="{{ startDeploy }}" style="display:inline-block;background:#141a22;color:#fff;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Deploy the OS</div>
+                </sc-if>
+                <sc-if value="{{ deployingNotDone }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:inline-flex;align-items:center;gap:9px;background:#f0f1f4;color:#8a93a1;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px"><div style="width:13px;height:13px;border-radius:50%;border:2px solid #8a93a1;border-top-color:transparent;animation:v2spin .7s linear infinite"></div>Deploying…</div>
+                </sc-if>
+                <sc-if value="{{ allDeployed }}" hint-placeholder-val="{{ false }}">
+                  <div onClick="{{ nextStep }}" style="display:inline-block;background:#141a22;color:#fff;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Continue →</div>
+                </sc-if>
+              </div>
+
+              <sc-if value="{{ showAnnotations }}" hint-placeholder-val="{{ true }}">
+                <div style="width:252px;flex:none;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px dashed #d9dde3;border-radius:12px">
+                  <div>
+                    <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;padding:3px 8px;border-radius:5px;margin-bottom:8px">DESIGN NOTE · NOT SHOWN TO MAYA</div>
+                    <div style="font-size:11.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em">WHY THIS SCREEN</div>
+                  </div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">Provenance, not popularity.</b> Each component shows the outcome data that earned its place. A prescription without reasoning is just a template.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">The deploy is theater with a purpose.</b> Watching the business assemble piece-by-piece builds the confidence the blank canvas destroyed.</div>
+                  <div style="font-size:11px;color:#8a93a1;border-top:1px dashed #e6e8ec;padding-top:10px">📄 Case study, p.27 — Screen 03 · The Assembly</div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+          <!-- ── STEP 4 · LIVE ── -->
+          <sc-if value="{{ isStep4 }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;gap:24px;align-items:flex-start">
+              <div style="flex:1;min-width:0;max-width:680px">
+                <div style="background:#fff;border:1px solid #e6e8ec;border-radius:16px;padding:44px 48px;text-align:center;margin-bottom:16px">
+                  <div style="width:56px;height:56px;border-radius:50%;background:#d9f2e4;color:#15803d;font-size:26px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 20px">✓</div>
+                  <div style="font-size:25px;font-weight:700;letter-spacing:-0.015em;margin-bottom:8px">She has a business.</div>
+                  <div style="font-size:13.5px;color:#5b6472;margin-bottom:26px;line-height:1.55">White-labeled product live · plan published · demo link ready to send</div>
+
+                  <div style="display:flex;align-items:center;gap:8px;background:#f5f6f8;border:1px solid #eef0f3;border-radius:10px;padding:11px 15px;margin-bottom:24px;text-align:left">
+                    <div style="flex:1;font-size:12.5px;color:#5b6472;font-family:ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">app.mayamedia.io/demo/{{ vertical.demoSlug }}</div>
+                    <div onClick="{{ copyLink }}" style="flex:none;font-size:12px;font-weight:700;color:#2563eb;cursor:pointer">{{ copyLabel }}</div>
+                  </div>
+
+                  <div style="display:flex;gap:0;border:1px solid #eef0f3;border-radius:12px;overflow:hidden;margin-bottom:24px">
+                    <div style="flex:1;padding:16px;background:#fbfbfc">
+                      <div style="font-size:10px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:5px">TODAY, WITHOUT GUIDANCE</div>
+                      <div style="font-size:21px;font-weight:700;color:#8a93a1">3 weeks</div>
+                      <div style="font-size:11px;color:#aeb5c0;margin-top:3px">…to a half-built snapshot, a guessed price, and no clients</div>
+                    </div>
+                    <div style="width:1px;background:#eef0f3"></div>
+                    <div style="flex:1;padding:16px">
+                      <div style="font-size:10px;font-weight:700;letter-spacing:.05em;color:#2563eb;margin-bottom:5px">WITH THE OFFER BUILDER</div>
+                      <div style="font-size:21px;font-weight:700;color:#141a22">~90 minutes</div>
+                      <div style="font-size:11px;color:#5b6472;margin-top:3px">…to a priced, packaged, profitable, market-ready business</div>
+                    </div>
+                  </div>
+
+                  <div style="display:flex;gap:10px;justify-content:center">
+                    <div onClick="{{ restart }}" style="background:#fff;border:1px solid #dfe3e8;color:#141a22;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#f5f6f8">Build another vertical</div>
+                    <div onClick="{{ goToRadar }}" style="background:#141a22;color:#fff;font-size:13.5px;font-weight:600;padding:12px 22px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Jump to month 7 → Revenue Radar</div>
+                  </div>
+                </div>
+                <div style="border:1px solid #eef0f3;border-radius:14px;padding:16px 20px;background:#fff;display:flex;align-items:center;gap:14px">
+                  <div style="width:34px;height:34px;border-radius:9px;background:#f0f1f4;color:#8a93a1;font-size:15px;display:flex;align-items:center;justify-content:center;flex:none">🔒</div>
+                  <div style="flex:1">
+                    <div style="font-size:13px;font-weight:700;margin-bottom:2px">Next: the First Sale Engine picks her up</div>
+                    <div style="font-size:12px;color:#5b6472">The {{ vertical.shortLabel }} first-client playbook, a niche-loaded demo, and the AI sales coach. Stage 2 of 5.</div>
+                  </div>
+                  <div style="flex:none;font-size:10.5px;font-weight:700;color:#8a93a1;background:#f0f1f4;padding:5px 10px;border-radius:14px">STAGE 2</div>
+                </div>
+              </div>
+
+              <sc-if value="{{ showAnnotations }}" hint-placeholder-val="{{ true }}">
+                <div style="width:252px;flex:none;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px dashed #d9dde3;border-radius:12px">
+                  <div>
+                    <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;padding:3px 8px;border-radius:5px;margin-bottom:8px">DESIGN NOTE · NOT SHOWN TO MAYA</div>
+                    <div style="font-size:11.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em">WHY THIS SCREEN</div>
+                  </div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">The 3-weeks-vs-90-minutes strip is the metric.</b> Stage 1's success measure — time to launched offer — made visceral.</div>
+                  <div style="font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">No dead end.</b> Stage 2 is already visible, so momentum carries into the selling gap — the next place agencies die.</div>
+                  <div style="font-size:11px;color:#8a93a1;border-top:1px dashed #e6e8ec;padding-top:10px">📄 Case study, p.27 — Screen 04 · Live</div>
+                </div>
+              </sc-if>
+            </div>
+          </sc-if>
+
+        </div>
+      </sc-if>
+
+      <!-- ══════════ REVENUE RADAR ══════════ -->
+      <sc-if value="{{ isRadar }}" hint-placeholder-val="{{ false }}">
+        <div style="max-width:1120px;margin:0 auto;padding:26px 32px 64px">
+
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:16px">
+            <div>
+              <div style="font-size:23px;font-weight:700;letter-spacing:-0.015em;margin-bottom:4px">Revenue Radar</div>
+              <div style="font-size:13.5px;color:#5b6472">Month 7 · <b style="color:#141a22">{{ clientCount }} clients</b> · <b style="color:#141a22">${{ totalMRRLabel }} MRR</b> · <b style="color:#b91c1c">{{ needsAttentionCount }} need you this week</b></div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:stretch">
+              <div style="background:#fff;border:1px solid #e6e8ec;border-radius:12px;padding:11px 16px;display:flex;gap:12px;align-items:flex-end">
+                <div>
+                  <div style="font-size:16px;font-weight:700;font-variant-numeric:tabular-nums">${{ totalMRRLabel }}</div>
+                  <div style="font-size:9.5px;color:#8a93a1;font-weight:600;letter-spacing:.04em">MRR · 8 WEEKS</div>
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:3px;height:30px">
+                  <sc-for list="{{ mrrBars }}" as="b" hint-placeholder-count="8">
+                    <div style="width:7px;border-radius:2px 2px 0 0;background:#bfd3f7;height:{{ b.px }}px"></div>
+                  </sc-for>
+                </div>
+              </div>
+              <div style="background:#fff;border:1px solid #e6e8ec;border-radius:12px;padding:11px 16px;text-align:center">
+                <div style="font-size:16px;font-weight:700;font-variant-numeric:tabular-nums">94%</div>
+                <div style="font-size:9.5px;color:#8a93a1;font-weight:600;letter-spacing:.04em">GRR (90D)</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:8px;margin-bottom:16px">
+            <sc-for list="{{ filterPills }}" as="p" hint-placeholder-count="4">
+              <sc-if value="{{ p.active }}" hint-placeholder-val="{{ false }}">
+                <div style="padding:7px 14px;border-radius:20px;background:#141a22;color:#fff;font-size:12px;font-weight:600;cursor:pointer">{{ p.label }}</div>
+              </sc-if>
+              <sc-if value="{{ p.inactive }}" hint-placeholder-val="{{ true }}">
+                <div onClick="{{ p.onClick }}" style="padding:7px 14px;border-radius:20px;background:#fff;border:1px solid #e6e8ec;color:#5b6472;font-size:12px;font-weight:600;cursor:pointer" style-hover="background:#f0f1f4">{{ p.label }}</div>
+              </sc-if>
+            </sc-for>
+          </div>
+
+          <div style="display:flex;gap:20px;align-items:flex-start">
+            <!-- client list -->
+            <div style="flex:1;display:flex;flex-direction:column;gap:9px;min-width:0">
+              <sc-for list="{{ filteredClients }}" as="c" hint-placeholder-count="6">
+                <sc-if value="{{ c.isRich }}" hint-placeholder-val="{{ false }}">
+                  <div onClick="{{ c.onClick }}" style="background:#fff;border:1px solid {{ c.borderColor }};border-radius:14px;padding:17px 19px;cursor:pointer;box-shadow:{{ c.selectedShadow }}">
+                    <div style="display:flex;align-items:flex-start;gap:15px">
+                      <div style="width:44px;height:44px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:{{ c.statusColor }};background:{{ c.statusBg }};border:1.5px solid {{ c.statusColor }};font-variant-numeric:tabular-nums">{{ c.health }}</div>
+                      <div style="flex:1;min-width:0">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px">
+                          <div style="font-size:14.5px;font-weight:700">{{ c.name }}</div>
+                          <div style="flex:none;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:{{ c.statusColor }};background:{{ c.statusBg }};padding:4px 10px;border-radius:20px">{{ c.status }}</div>
+                        </div>
+                        <div style="font-size:11.5px;color:#8a93a1;margin-bottom:8px">${{ c.price }}/mo · client since {{ c.since }} · renewal in {{ c.renewal }}</div>
+                        <div style="font-size:12.5px;color:#5b6472;line-height:1.45;margin-bottom:12px">{{ c.summaryReason }}</div>
+                        <div style="display:flex;gap:14px">
+                          <div style="flex:1">
+                            <div style="display:flex;justify-content:space-between;font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em;margin-bottom:3px"><span>ENGAGEMENT</span><span>{{ c.breakdown.engagement }}</span></div>
+                            <div style="height:4px;border-radius:3px;background:#eef0f3;overflow:hidden"><div style="height:100%;width:{{ c.breakdown.engagement }}%;background:{{ c.statusColor }};border-radius:3px"></div></div>
+                          </div>
+                          <div style="flex:1">
+                            <div style="display:flex;justify-content:space-between;font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em;margin-bottom:3px"><span>BOOKINGS</span><span>{{ c.breakdown.bookings }}</span></div>
+                            <div style="height:4px;border-radius:3px;background:#eef0f3;overflow:hidden"><div style="height:100%;width:{{ c.breakdown.bookings }}%;background:{{ c.statusColor }};border-radius:3px"></div></div>
+                          </div>
+                          <div style="flex:1">
+                            <div style="display:flex;justify-content:space-between;font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em;margin-bottom:3px"><span>SUPPORT</span><span>{{ c.breakdown.support }}</span></div>
+                            <div style="height:4px;border-radius:3px;background:#eef0f3;overflow:hidden"><div style="height:100%;width:{{ c.breakdown.support }}%;background:{{ c.statusColor }};border-radius:3px"></div></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ c.isQuiet }}" hint-placeholder-val="{{ true }}">
+                  <div onClick="{{ c.onClick }}" style="background:#fff;border:1px solid {{ c.borderColor }};border-radius:12px;padding:11px 16px;cursor:pointer;display:flex;align-items:center;gap:13px;box-shadow:{{ c.selectedShadow }}" style-hover="border-color:#c9ced6">
+                    <div style="width:30px;height:30px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#15803d;background:#e9f7f0;font-variant-numeric:tabular-nums">{{ c.health }}</div>
+                    <div style="flex:1;min-width:0;display:flex;align-items:baseline;gap:9px">
+                      <div style="font-size:13px;font-weight:600;white-space:nowrap">{{ c.name }}</div>
+                      <div style="font-size:11px;color:#8a93a1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${{ c.price }}/mo · {{ c.summaryReason }}</div>
+                    </div>
+                    <div style="flex:none;width:7px;height:7px;border-radius:50%;background:#22a55e"></div>
+                  </div>
+                </sc-if>
+              </sc-for>
+              <div style="font-size:11px;color:#aeb5c0;padding:6px 4px">Healthy accounts stay quiet by design — at-risk rises to the top.</div>
+            </div>
+
+            <!-- detail panel -->
+            <div style="width:372px;flex:none;background:#fff;border:1px solid #e6e8ec;border-radius:16px;padding:24px 26px">
+              <div style="display:inline-block;font-size:10px;font-weight:700;letter-spacing:.06em;color:{{ selectedClient.statusColor }};background:{{ selectedClient.statusBg }};padding:5px 11px;border-radius:20px;margin-bottom:11px">● {{ selectedClient.status }}</div>
+              <div style="font-size:17px;font-weight:700;margin-bottom:2px">{{ selectedClient.name }}</div>
+              <div style="font-size:12px;color:#8a93a1;margin-bottom:16px">health {{ selectedClient.health }} · ${{ selectedClient.price }}/mo · client since {{ selectedClient.since }} · renewal in {{ selectedClient.renewal }}</div>
+
+              <div style="display:flex;gap:0;margin-bottom:18px;padding:13px 0;background:#fbfbfc;border:1px solid #eef0f3;border-radius:11px">
+                <div style="flex:1;text-align:center">
+                  <div style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums">{{ selectedClient.breakdown.engagement }}</div>
+                  <div style="font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em">ENGAGEMENT</div>
+                </div>
+                <div style="flex:1;text-align:center;border-left:1px solid #eef0f3;border-right:1px solid #eef0f3">
+                  <div style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums">{{ selectedClient.breakdown.bookings }}</div>
+                  <div style="font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em">BOOKINGS</div>
+                </div>
+                <div style="flex:1;text-align:center">
+                  <div style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums">{{ selectedClient.breakdown.support }}</div>
+                  <div style="font-size:9px;color:#8a93a1;font-weight:700;letter-spacing:.04em">SUPPORT</div>
+                </div>
+              </div>
+
+              <sc-if value="{{ selectedClient.hasSignals }}" hint-placeholder-val="{{ true }}">
+                <div style="font-size:10px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:10px">SIGNAL TIMELINE — REASON CODES, NOT SCORES</div>
+                <div style="display:flex;flex-direction:column;margin-bottom:18px">
+                  <sc-for list="{{ selectedClient.signals }}" as="sig" hint-placeholder-count="4">
+                    <div style="display:flex;gap:11px;padding-bottom:12px;position:relative">
+                      <div style="display:flex;flex-direction:column;align-items:center;flex:none;width:10px">
+                        <div style="width:8px;height:8px;border-radius:50%;background:{{ sig.dotColor }};margin-top:4px;flex:none"></div>
+                        <div style="width:1px;flex:1;background:#eef0f3;margin-top:3px"></div>
+                      </div>
+                      <div style="min-width:0">
+                        <div style="font-size:10px;font-weight:700;color:#8a93a1;font-family:ui-monospace,monospace;margin-bottom:1px">{{ sig.date }}</div>
+                        <div style="font-size:12px;color:#374151;line-height:1.45">{{ sig.text }}</div>
+                      </div>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ selectedClient.hasPlay }}" hint-placeholder-val="{{ true }}">
+                <div style="border:1px solid #eef0f3;background:#fbfbfc;border-radius:12px;padding:17px 19px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:9px">
+                    <div style="font-size:10px;font-weight:700;letter-spacing:.05em;color:#8a93a1">PRESCRIBED SAVE PLAY</div>
+                    <div style="font-size:10px;font-weight:700;color:#15803d;background:#e9f7f0;padding:3px 8px;border-radius:12px">{{ selectedClient.playStat }}</div>
+                  </div>
+                  <div style="font-size:14px;font-weight:700;margin-bottom:6px">{{ selectedClient.playTitle }}</div>
+                  <div style="font-size:12.5px;color:#5b6472;line-height:1.55;margin-bottom:12px">{{ selectedClient.playDesc }}</div>
+                  <div style="border-top:1px solid #eef0f3;padding-top:12px;margin-bottom:14px">
+                    <div style="font-size:10px;font-weight:700;letter-spacing:.05em;color:#8a93a1;margin-bottom:8px">WHAT THIS PLAY WILL DO</div>
+                    <div style="display:flex;flex-direction:column;gap:7px">
+                      <sc-for list="{{ selectedClient.playSteps }}" as="step" hint-placeholder-count="3">
+                        <div style="display:flex;gap:9px;font-size:12px;color:#374151;line-height:1.45">
+                          <div style="flex:none;width:6px;height:6px;border-radius:50%;background:#2563eb;margin-top:6px"></div>
+                          {{ step }}
+                        </div>
+                      </sc-for>
+                    </div>
+                  </div>
+                  <sc-if value="{{ playLaunched }}" hint-placeholder-val="{{ false }}">
+                    <div style="background:#d9f2e4;color:#15803d;font-size:13px;font-weight:700;padding:11px 16px;border-radius:10px;text-align:center;margin-bottom:10px">Play launched ✓</div>
+                    <div style="font-size:11px;color:#8a93a1;line-height:1.5;text-align:center">Outcome recorded. If {{ selectedClient.shortName }} stays, this play ranks higher for the next matching account. <b style="color:#5b6472">The Graph learns.</b></div>
+                  </sc-if>
+                  <sc-if value="{{ launching }}" hint-placeholder-val="{{ false }}">
+                    <div style="border:1px solid #eef0f3;background:#fff;border-radius:10px;padding:13px 15px">
+                      <div style="font-size:10.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em;margin-bottom:9px">LAUNCHING…</div>
+                      <div style="display:flex;flex-direction:column;gap:8px">
+                        <sc-for list="{{ launchProgressSteps }}" as="ls" hint-placeholder-count="3">
+                          <div style="display:flex;align-items:center;gap:9px;font-size:12px;color:#374151">
+                            <sc-if value="{{ ls.done }}" hint-placeholder-val="{{ false }}">
+                              <div style="flex:none;width:16px;height:16px;border-radius:50%;background:#d9f2e4;color:#15803d;font-size:9px;font-weight:700;display:flex;align-items:center;justify-content:center">✓</div>
+                            </sc-if>
+                            <sc-if value="{{ ls.active }}" hint-placeholder-val="{{ false }}">
+                              <div style="flex:none;width:16px;height:16px;border-radius:50%;border:2px solid #2563eb;border-top-color:transparent;animation:v2spin .7s linear infinite"></div>
+                            </sc-if>
+                            <sc-if value="{{ ls.pending }}" hint-placeholder-val="{{ true }}">
+                              <div style="flex:none;width:16px;height:16px;border-radius:50%;border:2px solid #e6e8ec"></div>
+                            </sc-if>
+                            {{ ls.text }}
+                          </div>
+                        </sc-for>
+                      </div>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ playNotLaunched }}" hint-placeholder-val="{{ true }}">
+                    <div style="display:flex;gap:8px">
+                      <div onClick="{{ openReview }}" style="flex:1;background:#fff;border:1px solid #dfe3e8;color:#141a22;font-size:13px;font-weight:600;padding:11px 16px;border-radius:10px;cursor:pointer;text-align:center" style-hover="background:#f5f6f8">Review &amp; edit</div>
+                      <div onClick="{{ launchPlay }}" style="flex:1;background:#141a22;color:#fff;font-size:13px;font-weight:600;padding:11px 16px;border-radius:10px;cursor:pointer;text-align:center" style-hover="background:#2a3342">Launch play</div>
+                    </div>
+                  </sc-if>
+                </div>
+              </sc-if>
+              <sc-if value="{{ selectedClient.noPlay }}" hint-placeholder-val="{{ false }}">
+                <div style="border:1px solid #eef0f3;background:#fbfbfc;border-radius:12px;padding:17px 19px;font-size:12.5px;color:#5b6472;line-height:1.55">No action needed — this account is healthy. Healthy tiles stay quiet so Maya knows exactly who to call today.</div>
+              </sc-if>
+            </div>
+          </div>
+
+          <sc-if value="{{ showAnnotations }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex;flex-direction:column;gap:10px;padding:16px;border:1px dashed #d9dde3;border-radius:12px;margin-top:22px">
+              <div>
+                <div style="display:inline-block;font-size:9.5px;font-weight:700;letter-spacing:.06em;color:#b45309;background:#fef3c7;padding:3px 8px;border-radius:5px;margin-bottom:8px">DESIGN NOTE · NOT SHOWN TO MAYA</div>
+                <div style="font-size:11.5px;font-weight:700;color:#8a93a1;letter-spacing:.04em">WHY THIS SCREEN</div>
+              </div>
+              <div style="display:flex;gap:24px;flex-wrap:wrap">
+                <div style="flex:1;min-width:220px;font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">1 · Portfolio, not a dashboard.</b> Healthy accounts render as one quiet line; at-risk gets the full card. The layout itself answers "who do I call today?"</div>
+                <div style="flex:1;min-width:220px;font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">2 · Reason codes, not scores.</b> The signal timeline shows dated events — nobody acts on "score dropped to 31," everybody acts on "recall workflow stopped firing."</div>
+                <div style="flex:1;min-width:220px;font-size:12.5px;line-height:1.6;color:#5b6472"><b style="color:#141a22">3 · The loop closes.</b> Each launched play's outcome feeds back, so plays get ranked by what actually saves. Prediction without prescription is just a dashboard.</div>
+              </div>
+              <div style="font-size:11px;color:#8a93a1;border-top:1px dashed #e6e8ec;padding-top:10px">📄 Case study, p.31 — Face 02, The Hero Screen · This is verbatim what agencies asked for on the ideas board.</div>
+            </div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+    </div>
+  </div>
+
+  <!-- review modal -->
+  <sc-if value="{{ reviewOpen }}" hint-placeholder-val="{{ false }}">
+    <div style="position:fixed;inset:0;background:rgba(20,26,34,.5);display:flex;align-items:center;justify-content:center;z-index:50">
+      <div style="width:540px;max-width:92vw;max-height:82vh;background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden">
+        <div style="padding:24px 28px;border-bottom:1px solid #eef0f3">
+          <div style="font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#2563eb;margin-bottom:7px">REVIEW SAVE PLAY · {{ selectedClient.name }}</div>
+          <div style="font-size:19px;font-weight:700;margin-bottom:4px">{{ selectedClient.playTitle }}</div>
+          <div style="font-size:12.5px;color:#5b6472;line-height:1.5">Edit any action or reorder the sequence. Nothing sends until you launch — the play is a draft, not a trigger.</div>
+        </div>
+        <div style="flex:1;overflow:auto;padding:20px 28px;display:flex;flex-direction:column;gap:10px">
+          <sc-for list="{{ reviewDraft }}" as="rs" hint-placeholder-count="3">
+            <div style="display:flex;gap:11px;align-items:flex-start;background:#fbfbfc;border:1px solid #eef0f3;border-radius:11px;padding:11px 13px">
+              <div style="display:flex;flex-direction:column;gap:3px;flex:none;padding-top:2px">
+                <div onClick="{{ rs.moveUp }}" style="width:21px;height:17px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#5b6472;cursor:pointer;border-radius:4px;background:#fff;border:1px solid #e6e8ec" style-hover="background:#f0f1f4">▲</div>
+                <div onClick="{{ rs.moveDown }}" style="width:21px;height:17px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#5b6472;cursor:pointer;border-radius:4px;background:#fff;border:1px solid #e6e8ec" style-hover="background:#f0f1f4">▼</div>
+              </div>
+              <textarea class="v2-input" value="{{ rs.text }}" onChange="{{ rs.onChange }}" style="flex:1;min-height:46px;resize:vertical;font-size:12.5px;color:#141a22;border:1px solid #dfe3e8;border-radius:9px;padding:9px 11px;line-height:1.45"></textarea>
+            </div>
+          </sc-for>
+        </div>
+        <div style="padding:17px 28px;border-top:1px solid #eef0f3;display:flex;justify-content:flex-end;gap:10px">
+          <div onClick="{{ closeReview }}" style="background:#fff;border:1px solid #dfe3e8;color:#141a22;font-size:13px;font-weight:600;padding:10px 17px;border-radius:10px;cursor:pointer" style-hover="background:#f5f6f8">Cancel</div>
+          <div onClick="{{ saveReview }}" style="background:#141a22;color:#fff;font-size:13px;font-weight:600;padding:10px 17px;border-radius:10px;cursor:pointer" style-hover="background:#2a3342">Save changes</div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:900},&quot;showAnnotations&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Presentation&quot;},&quot;startVertical&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;dental&quot;,&quot;options&quot;:[&quot;dental&quot;,&quot;home_services&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Offer Builder&quot;}}">
+class Component extends DCLogic {
+  state = {
+    proto: 'builder',
+    step: 1,
+    maxStep: 1,
+    answers: { niche: 'dental', experience: 'Ran ads for two clinics.', goal: '$8,000/mo' },
+    assemblyIndex: 0,
+    deploying: false,
+    showClientPreview: false,
+    copied: false,
+    editMode: false,
+    overrides: {},
+    showTiers: false,
+    radarFilter: 'all',
+    selectedClientId: 'bright-smile',
+    launchedPlays: {},
+    stepOverrides: {},
+    reviewOpen: false,
+    reviewDraft: [],
+    launching: false,
+    launchIndex: 0
+  };
+
+  VERTICALS = {
+    dental: {
+      label: 'Dental agencies', shortLabel: 'dental',
+      planName: 'Dental Growth Plan', osName: 'Dental Growth OS',
+      priceLow: 450, priceHigh: 650, recommended: 497, pctAtOrAbove: 82,
+      costPerMsg: '0.03', payPerMsg: '0.08',
+      snapshotName: 'Dental — Appointment & Recall Engine',
+      snapshotDesc: 'Pre-built funnels, recall workflows & review requests, positioned around revenue recovered from no-shows.',
+      retentionNote: 'Retains 3× longer',
+      addonName: 'AI Receptionist', addonBoost: 0.25,
+      demoSlug: 'dental-growth-os',
+      histogram: [
+        { label: '$350', h: 6 }, { label: '$400', h: 14 }, { label: '$450', h: 30 },
+        { label: '$500', h: 26, her: true }, { label: '$550', h: 16 }, { label: '$600+', h: 10 }
+      ]
+    },
+    home_services: {
+      label: 'Home-services agencies', shortLabel: 'home-services',
+      planName: 'Home Services Growth Plan', osName: 'Home Services OS',
+      priceLow: 350, priceHigh: 550, recommended: 397, pctAtOrAbove: 76,
+      costPerMsg: '0.03', payPerMsg: '0.07',
+      snapshotName: 'Home Services — Booking & Review Engine',
+      snapshotDesc: 'Pre-built booking funnels, dispatch reminders & review requests, positioned around jobs won back from missed calls.',
+      retentionNote: 'Retains 2.4× longer',
+      addonName: 'AI Dispatcher', addonBoost: 0.2,
+      demoSlug: 'home-services-os',
+      histogram: [
+        { label: '$250', h: 8 }, { label: '$300', h: 18 }, { label: '$350', h: 28 },
+        { label: '$400', h: 24, her: true }, { label: '$450', h: 14 }, { label: '$500+', h: 8 }
+      ]
+    }
+  };
+
+  TIERS = [
+    { key: 'starter', name: 'STARTER', mult: 0.75, recommended: false,
+      features: ['Booking & scheduling funnel', 'Recall workflow (SMS)', '1 review-request sequence'] },
+    { key: 'growth', name: 'GROWTH', mult: 1, recommended: true,
+      features: ['Everything in Starter', 'Recall workflow (SMS + email)', '3 review-request sequences', 'Monthly ROI report'] },
+    { key: 'pro', name: 'PRO', mult: 1.4, recommended: false,
+      features: ['Everything in Growth', 'AI add-on included', 'Priority support', 'Multi-location support'] }
+  ];
+
+  ASSEMBLY_TEMPLATE = [
+    { key: 'snapshot', note: 'correlates with longer client retention in this vertical' },
+    { key: 'funnel', label: 'Lead-capture & booking funnel', note: 'closed 3\u00d7 more first clients in this vertical' },
+    { key: 'reviews', label: 'Review-request sequence', note: 'ranked by association with retention, not popularity' },
+    { key: 'demo', note: 'preloaded from agencies who landed client #1 fastest' },
+    { key: 'outreach', label: 'Outreach funnel to land clients', note: 'pitch assets that have actually closed here' },
+    { key: 'margin', label: 'Margin & billing configuration', note: 'the config gap between profitable and stalled' }
+  ];
+
+  CLIENTS = [
+    { id: 'bright-smile', name: 'Bright Smile Dental', shortName: 'Bright Smile', price: 497, since: 'Feb', renewal: '19 days', health: 31, status: 'AT RISK',
+      summaryReason: 'No logins in 12 days · bookings down 40% vs. their own baseline · recall workflow down',
+      breakdown: { engagement: 20, bookings: 35, support: 40 },
+      signals: [
+        { date: 'JUN 24', text: 'Recall workflow stopped firing — zero recall messages since.', bad: true },
+        { date: 'JUN 28', text: "Dr. Patel's last login. Historically logs in 3\u00d7/week.", bad: true },
+        { date: 'JUL 02', text: 'Wallet auto-recharge failed; SMS throttled for two days. The clinic noticed before Maya did.', bad: true },
+        { date: 'JUL 08', text: 'Bookings down 40% against their own 8-week baseline.', bad: true },
+        { date: 'AUG 03', text: 'Renewal. Accounts matching this pattern churn ~4\u00d7 more often than baseline.', bad: false }
+      ],
+      playTitle: 'Results-review call + recall repair', playStat: 'recovered 61% of matches',
+      playDesc: 'Fix the broken recall workflow first, then make the value visible: the 90-day results summary and a 15-minute review call.',
+      playSteps: [
+        'Repair the recall workflow that stopped firing on Jun 24',
+        'Send Bright Smile a 90-day results summary (patients booked, revenue recovered)',
+        'Book a 15-minute review call with Dr. Patel this week'
+      ]
+    },
+    { id: 'cedar-park', name: 'Cedar Park Family Dental', shortName: 'Cedar Park', price: 497, since: 'Mar', renewal: '54 days', health: 58, status: 'WATCH',
+      summaryReason: 'Review requests stopped sending · 3 support tickets this month (baseline: 1)',
+      breakdown: { engagement: 55, bookings: 70, support: 45 },
+      signals: [
+        { date: 'JUL 06', text: 'Review-request sequence stalled after a snapshot update.', bad: true },
+        { date: 'JUL 10', text: '3rd support ticket this month, up from a 1-ticket baseline.', bad: true },
+        { date: 'SEP 07', text: 'Renewal — still time to correct course before this becomes a risk.', bad: false }
+      ],
+      playTitle: 'Re-engagement check-in', playStat: 'stops most watch → risk slides',
+      playDesc: 'Re-enable the review sequence and get ahead of the tickets. Practices that get a proactive check-in at this stage rarely progress to at-risk.',
+      playSteps: [
+        'Re-enable the review-request sequence that stalled after the snapshot update',
+        'Send a short check-in message addressing the 3 recent support tickets',
+        'Flag the account for a 30-day follow-up check'
+      ]
+    },
+    { id: 'lakeway', name: 'Lakeway Orthodontics', shortName: 'Lakeway', price: 697, since: 'Jan', renewal: '4 months', health: 88, status: 'HEALTHY',
+      summaryReason: 'logging in on schedule, bookings on baseline', breakdown: { engagement: 90, bookings: 92, support: 85 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'mueller', name: 'Mueller Modern Dentistry', shortName: 'Mueller', price: 497, since: 'Mar', renewal: '3 months', health: 90, status: 'HEALTHY',
+      summaryReason: 'best recall performance in the portfolio', breakdown: { engagement: 92, bookings: 91, support: 88 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'hyde-park', name: 'Hyde Park Family Dental', shortName: 'Hyde Park', price: 497, since: 'Apr', renewal: '3 months', health: 92, status: 'HEALTHY',
+      summaryReason: 'reviews up 3\u00d7 since onboarding', breakdown: { engagement: 94, bookings: 90, support: 91 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'zilker', name: 'Zilker Dental', shortName: 'Zilker', price: 297, since: 'May', renewal: '2 months', health: 87, status: 'HEALTHY',
+      summaryReason: 'starter tier, upgrade candidate next quarter', breakdown: { engagement: 88, bookings: 86, support: 87 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'south-lamar', name: 'South Lamar Smiles', shortName: 'South Lamar', price: 497, since: 'Feb', renewal: '5 months', health: 86, status: 'HEALTHY',
+      summaryReason: 'steady bookings, zero tickets in 60 days', breakdown: { engagement: 85, bookings: 89, support: 84 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'barton-creek', name: 'Barton Creek Ortho', shortName: 'Barton Creek', price: 497, since: 'Apr', renewal: '4 months', health: 83, status: 'HEALTHY',
+      summaryReason: 'on baseline across all three signals', breakdown: { engagement: 82, bookings: 85, support: 82 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'pflugerville', name: 'Pflugerville Dental Co.', shortName: 'Pflugerville', price: 497, since: 'May', renewal: '2 months', health: 84, status: 'HEALTHY',
+      summaryReason: 'onboarded in week one, first reviews out', breakdown: { engagement: 83, bookings: 87, support: 82 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'round-rock', name: 'Round Rock Smiles', shortName: 'Round Rock', price: 497, since: 'Apr', renewal: '3 months', health: 81, status: 'HEALTHY',
+      summaryReason: 'new account, fully onboarded', breakdown: { engagement: 80, bookings: 85, support: 78 }, signals: [], playTitle: null, playSteps: [] },
+    { id: 'domain', name: 'Domain Dental Studio', shortName: 'Domain', price: 497, since: 'Jun', renewal: '2 months', health: 79, status: 'HEALTHY',
+      summaryReason: 'newest account, watch onboarding milestones', breakdown: { engagement: 76, bookings: 82, support: 80 }, signals: [], playTitle: null, playSteps: [] }
+  ];
+
+  componentDidMount() {
+    if (this.props.startVertical && this.VERTICALS[this.props.startVertical]) {
+      this.setState(s => ({ answers: { ...s.answers, niche: this.props.startVertical } }));
+    }
+  }
+
+  parseGoal(str) {
+    const m = String(str || '').match(/([\d,.]+)\s*(k)?/i);
+    if (!m) return 8000;
+    let n = parseFloat(m[1].replace(/,/g, ''));
+    if (m[2]) n *= 1000;
+    return n;
+  }
+
+  goToBuilder() { this.setState({ proto: 'builder' }); }
+  goToRadar() { this.setState({ proto: 'radar' }); }
+  selectDental() { this.setState(s => ({ answers: { ...s.answers, niche: 'dental' } })); }
+  selectHomeServices() { this.setState(s => ({ answers: { ...s.answers, niche: 'home_services' } })); }
+  onExperienceChange(e) { const val = e.target.value; this.setState(s => ({ answers: { ...s.answers, experience: val } })); }
+  onGoalChange(e) { const val = e.target.value; this.setState(s => ({ answers: { ...s.answers, goal: val } })); }
+  goToStep(n) { if (n <= this.state.maxStep) this.setState({ step: n }); }
+  nextStep() { this.setState(s => ({ step: Math.min(s.step + 1, 4), maxStep: Math.max(s.maxStep, Math.min(s.step + 1, 4)) })); }
+  restart() { this.setState({ step: 1, maxStep: 1, deploying: false, assemblyIndex: 0, showClientPreview: false }); }
+  togglePreview() { this.setState(s => ({ showClientPreview: !s.showClientPreview })); }
+  copyLink() { this.setState({ copied: true }); setTimeout(() => this.setState({ copied: false }), 1500); }
+  toggleEdit() { this.setState(s => ({ editMode: !s.editMode })); }
+  toggleTiers() { this.setState(s => ({ showTiers: !s.showTiers })); }
+  onPriceChange(e) { const val = e.target.value; this.setState(s => ({ overrides: { ...s.overrides, recommended: val } })); }
+  onCostChange(e) { const val = e.target.value; this.setState(s => ({ overrides: { ...s.overrides, costPerMsg: val } })); }
+  onPayChange(e) { const val = e.target.value; this.setState(s => ({ overrides: { ...s.overrides, payPerMsg: val } })); }
+
+  startDeploy() {
+    this.setState({ deploying: true, assemblyIndex: 0 });
+    const total = this.ASSEMBLY_TEMPLATE.length;
+    const tick = (i) => {
+      this.setState({ assemblyIndex: i });
+      if (i < total) setTimeout(() => tick(i + 1), 480);
+    };
+    setTimeout(() => tick(1), 350);
+  }
+
+  setFilter(f) { this.setState({ radarFilter: f }); }
+  selectClient(id) { this.setState({ selectedClientId: id, reviewOpen: false, launching: false, launchIndex: 0 }); }
+
+  getEffectiveSteps(clientId) {
+    const client = this.CLIENTS.find(c => c.id === clientId);
+    return (this.state.stepOverrides[clientId] || (client && client.playSteps) || []).slice();
+  }
+  openReview() { this.setState(s => ({ reviewOpen: true, reviewDraft: this.getEffectiveSteps(s.selectedClientId) })); }
+  closeReview() { this.setState({ reviewOpen: false }); }
+  editReviewStep(idx, e) {
+    const val = e.target.value;
+    this.setState(s => { const d = s.reviewDraft.slice(); d[idx] = val; return { reviewDraft: d }; });
+  }
+  moveReviewStep(idx, dir) {
+    this.setState(s => {
+      const d = s.reviewDraft.slice(); const j = idx + dir;
+      if (j < 0 || j >= d.length) return null;
+      const t = d[idx]; d[idx] = d[j]; d[j] = t;
+      return { reviewDraft: d };
+    });
+  }
+  saveReview() { this.setState(s => ({ stepOverrides: { ...s.stepOverrides, [s.selectedClientId]: s.reviewDraft }, reviewOpen: false })); }
+
+  launchPlay() {
+    const clientId = this.state.selectedClientId;
+    const total = this.getEffectiveSteps(clientId).length || 1;
+    this.setState({ launching: true, launchIndex: 0 });
+    const tick = (i) => {
+      this.setState({ launchIndex: i });
+      if (i < total) setTimeout(() => tick(i + 1), 600);
+      else this.setState(s => ({ launching: false, launchedPlays: { ...s.launchedPlays, [clientId]: true } }));
+    };
+    setTimeout(() => tick(1), 400);
+  }
+
+  renderVals() {
+    const isBuilder = this.state.proto === 'builder';
+    const isRadar = this.state.proto === 'radar';
+    const v = this.VERTICALS[this.state.answers.niche] || this.VERTICALS.dental;
+    const isDental = this.state.answers.niche === 'dental';
+
+    const ov = this.state.overrides || {};
+    const recommended = ov.recommended !== undefined ? (parseFloat(ov.recommended) || 0) : v.recommended;
+    const costPerMsg = ov.costPerMsg !== undefined ? ov.costPerMsg : v.costPerMsg;
+    const payPerMsg = ov.payPerMsg !== undefined ? ov.payPerMsg : v.payPerMsg;
+    const keepPerClient = Math.max(0, Math.round(((parseFloat(payPerMsg) || 0) - (parseFloat(costPerMsg) || 0)) * 620));
+    const goalNum = this.parseGoal(this.state.answers.goal);
+    const clientsNeeded = Math.max(1, Math.ceil(goalNum / (recommended || v.recommended)));
+    const addonPrice = Math.round((recommended || v.recommended) * (1 + v.addonBoost));
+    const clientsNeededAddon = Math.max(1, Math.ceil(goalNum / addonPrice));
+
+    const MAX_DOTS = 18;
+    const dotCount = Math.min(clientsNeeded, MAX_DOTS);
+    const goalDots = Array.from({ length: dotCount }, (_, i) => ({ first: i === 0, rest: i !== 0 }));
+    const hasGoalOverflow = clientsNeeded > MAX_DOTS;
+    const goalOverflowLabel = '+' + (clientsNeeded - MAX_DOTS) + ' more';
+
+    const histogram = v.histogram.map(h => ({ ...h, isHer: !!h.her, notHer: !h.her, px: Math.round(h.h * 2.1) }));
+
+    const navSections = [
+      { title: 'AGENCY', items: [
+        { label: 'Dashboard', active: false }, { label: 'Sub-Accounts', active: false }, { label: 'Wallet', active: false }] },
+      { title: 'SAAS', items: [
+        { label: 'SaaS Configurator', active: isBuilder }, { label: 'Rebilling', active: false }, { label: 'Reselling', active: false }] },
+      { title: 'SUCCESS', items: [
+        { label: 'Revenue Radar', active: isRadar, badge: '2' }] }
+    ].map(sec => ({ ...sec, items: sec.items.map(it => ({ ...it, inactive: !it.active, hasBadge: !!it.badge, badge: it.badge || '' })) }));
+
+    const stepDefs = [
+      { n: 1, label: 'Interview', sub: '3 questions' },
+      { n: 2, label: 'Prescription', sub: 'the plan, priced' },
+      { n: 3, label: 'Assembly', sub: 'the OS deploys' },
+      { n: 4, label: 'Live', sub: 'she has a business' }
+    ];
+    const stepList = stepDefs.map(s => ({
+      ...s,
+      isCurrent: s.n === this.state.step,
+      isDone: s.n < this.state.step,
+      isUpcoming: s.n > this.state.step && s.n <= this.state.maxStep,
+      isLocked: s.n > this.state.maxStep,
+      onClick: () => this.goToStep(s.n)
+    }));
+
+    const assemblySteps = this.ASSEMBLY_TEMPLATE.map((a, idx) => ({
+      label: a.key === 'snapshot' ? ('Snapshot: ' + v.snapshotName) : (a.key === 'demo' ? ('Demo sub-account with realistic ' + v.shortLabel + ' data') : a.label),
+      note: a.note,
+      done: this.state.assemblyIndex > idx,
+      active: this.state.deploying && this.state.assemblyIndex === idx,
+      pending: !this.state.deploying ? true : this.state.assemblyIndex < idx
+    }));
+    const totalAsm = this.ASSEMBLY_TEMPLATE.length;
+    const allDeployed = this.state.assemblyIndex >= totalAsm;
+    const deployPct = Math.round((this.state.assemblyIndex / totalAsm) * 100);
+
+    const STATUS_COLORS = {
+      'AT RISK': { color: '#b91c1c', bg: '#fdeaea' },
+      'WATCH': { color: '#b45309', bg: '#fdf3d9' },
+      'HEALTHY': { color: '#15803d', bg: '#e9f7f0' }
+    };
+
+    const decorate = (c) => {
+      const sc = STATUS_COLORS[c.status];
+      const sel = c.id === this.state.selectedClientId;
+      return {
+        ...c,
+        statusColor: sc.color, statusBg: sc.bg,
+        isRich: c.status !== 'HEALTHY', isQuiet: c.status === 'HEALTHY',
+        borderColor: sel ? sc.color : '#e6e8ec',
+        selectedShadow: sel ? ('0 4px 16px ' + sc.bg) : '0 1px 2px rgba(0,0,0,.03)',
+        onClick: () => this.selectClient(c.id)
+      };
+    };
+    const clients = this.CLIENTS.map(decorate);
+    const f = this.state.radarFilter;
+    const filteredClients = clients.filter(c =>
+      f === 'all' ? true : f === 'risk' ? c.status === 'AT RISK' : f === 'watch' ? c.status === 'WATCH' : c.status === 'HEALTHY');
+
+    const atRiskCount = clients.filter(c => c.status === 'AT RISK').length;
+    const watchCount = clients.filter(c => c.status === 'WATCH').length;
+    const healthyCount = clients.filter(c => c.status === 'HEALTHY').length;
+    const filterPills = [
+      { key: 'all', label: 'All · ' + clients.length },
+      { key: 'risk', label: 'At risk · ' + atRiskCount },
+      { key: 'watch', label: 'Watch · ' + watchCount },
+      { key: 'healthy', label: 'Healthy · ' + healthyCount }
+    ].map(p => ({ ...p, active: f === p.key, inactive: f !== p.key, onClick: () => this.setFilter(p.key) }));
+
+    const totalMRR = clients.reduce((a, c) => a + c.price, 0);
+    const mrrSeries = [4180, 4430, 4680, 4870, 5060, 5240, 5390, 5467];
+    const mrrBars = mrrSeries.map(val => ({ px: Math.max(6, Math.round((val / 5467) * 30)) }));
+
+    const selectedRaw = this.CLIENTS.find(c => c.id === this.state.selectedClientId) || this.CLIENTS[0];
+    const selSc = STATUS_COLORS[selectedRaw.status];
+    const hasPlay = !!selectedRaw.playTitle;
+    const playLaunched = !!this.state.launchedPlays[selectedRaw.id];
+    const effectiveSteps = this.getEffectiveSteps(selectedRaw.id);
+    const selectedClient = {
+      ...selectedRaw,
+      statusColor: selSc.color, statusBg: selSc.bg,
+      hasPlay, noPlay: !hasPlay,
+      hasSignals: selectedRaw.signals.length > 0,
+      signals: selectedRaw.signals.map(sig => ({ ...sig, dotColor: sig.bad ? selSc.color : '#c9ced6' })),
+      playSteps: effectiveSteps
+    };
+    const launching = this.state.launching;
+    const launchProgressSteps = effectiveSteps.map((step, idx) => ({
+      text: step,
+      done: this.state.launchIndex > idx,
+      active: this.state.launchIndex === idx,
+      pending: this.state.launchIndex < idx
+    }));
+    const reviewDraft = this.state.reviewDraft.map((text, idx) => ({
+      text, idx,
+      onChange: (e) => this.editReviewStep(idx, e),
+      moveUp: () => this.moveReviewStep(idx, -1),
+      moveDown: () => this.moveReviewStep(idx, 1)
+    }));
+
+    return {
+      isBuilder, isRadar,
+      goToBuilder: () => this.goToBuilder(),
+      goToRadar: () => this.goToRadar(),
+      navSections, stepList,
+      isStep1: this.state.step === 1,
+      isStep2: this.state.step === 2,
+      isStep3: this.state.step === 3,
+      isStep4: this.state.step === 4,
+      nextStep: () => this.nextStep(),
+      restart: () => this.restart(),
+      answers: this.state.answers,
+      isDental, isHomeServices: !isDental,
+      selectDental: () => this.selectDental(),
+      selectHomeServices: () => this.selectHomeServices(),
+      onExperienceChange: (e) => this.onExperienceChange(e),
+      onGoalChange: (e) => this.onGoalChange(e),
+      vertical: v,
+      priceLow: v.priceLow, priceHigh: v.priceHigh, recommended, pctAtOrAbove: v.pctAtOrAbove,
+      costPerMsg, payPerMsg, keepPerClient,
+      snapshotName: v.snapshotName, snapshotDesc: v.snapshotDesc, retentionNote: v.retentionNote,
+      addonName: v.addonName, clientsNeeded, clientsNeededAddon,
+      goalDisplay: this.state.answers.goal,
+      goalDots, hasGoalOverflow, goalOverflowLabel,
+      histogram,
+      showAnnotations: this.props.showAnnotations ?? true,
+      editMode: this.state.editMode, notEditMode: !this.state.editMode,
+      toggleEdit: () => this.toggleEdit(),
+      showTiers: this.state.showTiers, notShowTiers: !this.state.showTiers,
+      toggleTiers: () => this.toggleTiers(),
+      tiers: this.TIERS.map(t => ({ ...t, notRecommended: !t.recommended, price: Math.max(5, Math.round((recommended * t.mult) / 5) * 5) })),
+      onPriceChange: (e) => this.onPriceChange(e),
+      onCostChange: (e) => this.onCostChange(e),
+      onPayChange: (e) => this.onPayChange(e),
+      showClientPreview: this.state.showClientPreview,
+      togglePreview: () => this.togglePreview(),
+      assemblySteps, allDeployed, deployPct,
+      notDeployed: !this.state.deploying,
+      deployingNotDone: this.state.deploying && !allDeployed,
+      startDeploy: () => this.startDeploy(),
+      copyLabel: this.state.copied ? 'Copied ✓' : 'Copy link',
+      copyLink: () => this.copyLink(),
+      clientCount: clients.length,
+      totalMRRLabel: totalMRR.toLocaleString('en-US'),
+      needsAttentionCount: atRiskCount + watchCount,
+      mrrBars, filterPills, filteredClients,
+      selectedClient,
+      playLaunched, playNotLaunched: !playLaunched && !launching,
+      launching, launchProgressSteps,
+      launchPlay: () => this.launchPlay(),
+      reviewOpen: this.state.reviewOpen,
+      openReview: () => this.openReview(),
+      closeReview: () => this.closeReview(),
+      saveReview: () => this.saveReview(),
+      reviewDraft
+    };
+  }
+}
+</script>
+</body>
+</html>
